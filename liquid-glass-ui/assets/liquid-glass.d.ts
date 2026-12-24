@@ -27,18 +27,18 @@ export interface SliderPreset {
   items: string;
   kind: 'seg' | 'nav' | 'cursor';
 }
-/** 折射预设：玻璃边的放大（带一点色散） */
+/** 折射预设：超椭圆凸面 + 斯涅尔定律（n = 1.5）物理边缘折射 */
 export interface RefractPreset {
   sel: string;
   /** 边宽（px） */
   bezel?: number;
-  /** 最外缘位移（px），缺省 0.45 × bezel（lens 时 0.345 × bezel） */
+  /** 最外缘位移（px），缺省 0.34 × bezel（lens 时 0.35 × bezel，处处严格不折叠） */
   depth?: number;
-  /** 色散，缺省 0.08 */
+  /** @deprecated 1.5 改为单通 2 原语无色散物理折射，保留字段仅作配置兼容 */
   disp?: number;
   /** true：透镜——边宽到中线（配合 bezel = 短边 / 2），整块连续地弯；缺省是玻璃板（边上弯、正中平） */
   lens?: boolean;
-  /** 剖面指数，缺省 2（平方）；3 是三次剖面（中线附近更平），1.2 版的透镜用过 */
+  /** @deprecated 1.5 统一使用超椭圆凸面公式 y = (1 - (1 - x)^4)^(1/4)，保留字段仅作配置兼容 */
   power?: 2 | 3;
 }
 /** HDR 高光预设 */

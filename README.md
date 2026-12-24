@@ -19,10 +19,13 @@
 
 ## 有什么
 
-- **会折射的玻璃**：照 iOS 26 的玻璃边——边上那一圈把背后的内容**放大**，带一点彩边（**色散**），正中一个像素都不动。`backdrop-filter` 里挂一条 SVG 滤镜：位移曲线 `0.45·b·(1 − s/b)²`（透镜 `0.345·b`）往里取样、处处不折叠，分两段走，贴图切成九宫格，尺寸变了只挪不重画。链里没有门控、模糊层、乳白——Mac 上 Chrome 的 Skia Graphite 会把它们画成透镜里一圈接缝。Chrome / Edge 上有，其他浏览器自动退成模糊。
-- **按住浮起的分段开关与玻璃导航条**：像 iOS 26 的标签栏，按住任一项，滑块浮起成一块盖在字上面、会折射的清玻璃透镜，飞到手指下面；能拖，拖过两端像橡皮筋，甩一下整条形变再回弹；点别的项时浮着滑过去。另有浮在内容上面的玻璃导航条（`.lg-seg--glass`，图标 + 字）。
-- **流动的透镜**：鼠标经过、键盘聚焦时，一颗清玻璃按弹簧物理流到那一项底下，经过的项微微放大、跟手，按下像果冻。
-- **液态滑块**：选中项底下那一块前沿先到、后沿后到，中途被拉长、落定回弹。
+- **三层渐进液态玻璃架构（1.5.0）**：参考 [kube.io 物理折射模型](https://kube.io/blog/liquid-glass-css-svg/)、[shuding/liquid-glass](https://github.com/shuding/liquid-glass) 与 [liquidglassdesign.com 三层渐进架构](https://liquidglassdesign.com/blog/liquid-glass-web-performance-fallbacks) 全面重构视觉与渲染管线：
+  1. **底层（全站通用）**：无外框（去掉发灰的外轮廓线）纯 CSS **双极斜对角内菲涅尔光**（`conic-gradient(from 315deg, ...)` + `inset` 体积内反光）+ 轻量 `blur(8–14px)` + `saturate(195%)` + 轻量指针内光晕；样式表绝不对 `backdrop-filter: url(...)` 做 `@supports` 判断，彻底规避 Safari / Firefox 假阳性变白坑，非 Chromium 浏览器无缝呈现清透内反光玻璃。
+  2. **增强层（仅桌面/Android Chromium）**：按**超椭圆凸面公式** $y = \sqrt[4]{1 - (1 - x)^4}$ + **斯涅尔定律**（$n = 1.5$，`ALPHA = 2.6`，零底座厚度、处处严格不折叠）生成一次凸面置换贴图并按几何缓存，仅用 **2 个 SVG 原语**（`<feImage>` + `<feDisplacementMap>`，相比 1.4.0 的 27 原语减少 **92.6%**）经 `backdrop-filter: url(#lg-lens-N) blur(…) saturate(195%)` 为弹出层、命令面板、粘底工具条与 `data-lg-refract` 浮层提供零快照开销的真边缘物理折射；去掉了 6 通 RGB 色散伪影与悬停透镜嵌套 `backdrop-filter`。
+  3. **无障碍兜底**：系统开启 `prefers-reduced-transparency: reduce` 或 `prefers-contrast: more` 时自动切高对比实底（`--lg-solid-hc`）、关闭全部滤镜与折射。
+- **全量交互脚本 & 轻量折射脚本二选一**：`liquid-glass.js` 提供完整交互套件（折射、弹簧悬停透镜、液态滑块、分段开关浮起/拖动、玻璃提示、品牌色、三档与 HDR）；只需要纯三层渐进玻璃 + 物理折射 + 指针内光晕时，可直接引入更轻量的 `liquid-glass-lens.js`（零构建 ES5，体积仅为全量脚本的 1/17）。
+- **按住浮起的分段开关与玻璃导航条**：像 iOS 26 的标签栏，按住任一项，滑块浮起成一块盖在字上面、用超椭圆斯涅尔透镜折射的清玻璃，飞到手指下面；能拖，拖过两端像橡皮筋，甩一下整条形变再回弹；点别的项时浮着滑过去。另有浮在内容上面的玻璃导航条（`.lg-seg--glass`，图标 + 字）。
+- **流动的悬停透镜与液态滑块**：悬停透镜采用纯 CSS 双极内菲涅尔清透玻璃（零嵌套 `backdrop-filter` / SVG 滤镜开销），按弹簧物理流到项底下，经过的项微微放大、跟手，按下像果冻；选中项底下的液态滑块前沿先到、后沿后到，中途被拉长、落定回弹。
 - **统一的按钮反馈**：悬停浮起 1px + 投影加深 + 跟着指针走的指尖光；按下缩一点、投影收回（落回页面上）；打开着菜单的胶囊 / 按钮一直亮着、小箭头朝上。
 - **一个颜色换整套品牌色**：`LiquidGlass.setAccent('#7c3aed')`、配置里写 `accent`，或 `node liquid-glass-ui/scripts/accent.mjs '#7c3aed'` 生成一段 CSS。
   在 OKLCH 里保留色相、照默认那套蓝推出浅深两套主色（默认的蓝推出来就是样式表里那一套）；字在卡片上 ≥ 4.5:1，亮黄这类按钮上自动换深色字。
@@ -34,15 +37,16 @@
 - **HDR 高光**：HDR 屏上玻璃上沿一道比页面白更亮的光（16 位 PNG + cICP）。
 - **浅色 / 深色 / 跟随系统**，玻璃提示、浮动提示、命令面板、弹出菜单、表格、表单一整套组件；`color-scheme` 跟着主题，滚动条、下拉列表、
   自动填充过的输入框在深色里也是深的；输入框、分段开关的槽是真的「压进去」的（上唇阴影、下唇亮线）。
-- **完整的方法**：设计规范、技术原理、48 个踩坑、每轮评审的设计决策、静态检查与截图校验脚本。
-  第二版（1.1.0）对照 [ZeppBridge](https://github.com/lingcang728/ZeppBridge/tree/v3) 照 iOS 26 逐帧重做的玻璃改了折射模型、加上了按住浮起，经过见 `references/design-decisions.md` 第八轮；
-  1.4.0 对照 [Solid Glass](https://github.com/deeplethe/solid-glass)（一套「实心玻璃」主题）补了材质细节与品牌色，借了什么、没借什么见第十七轮。
+- **完整的方法**：设计规范、技术原理、50 个踩坑、每轮评审的设计决策、静态检查与截图校验脚本。
+  第二版（1.1.0）对照 [ZeppBridge](https://github.com/lingcang728/ZeppBridge/tree/v3) 改了折射与按住浮起（第八轮）；
+  1.4.0 对照 [Solid Glass](https://github.com/deeplethe/solid-glass) 补了材质细节与品牌色（第十七轮）；
+  1.5.0 融合 kube.io、shuding/liquid-glass 与 liquidglassdesign.com 重构为无外框双极菲涅尔 + 超椭圆斯涅尔单通 2 原语三层渐进架构（第十八轮）。
 
 ## 在网页项目里用
 
-脚本引进来就自己跑，不用初始化。三种引法选一种（详见[接入指南 §1](liquid-glass-ui/references/integration.md)）：
+脚本引进来就自己跑，不用初始化。多种引法选一种（详见[接入指南 §1](liquid-glass-ui/references/integration.md)）：
 
-**页面里两行**——把 `liquid-glass-ui/assets/` 下的 `liquid-glass.css`、`liquid-glass.js` 拷进项目：
+**页面里两行（完整交互套件）**——把 `liquid-glass-ui/assets/` 下的 `liquid-glass.css`、`liquid-glass.js` 拷进项目：
 
 ```html
 <head>
@@ -56,16 +60,24 @@
 </body>
 ```
 
+**极简三层模式（只要无外框玻璃 + Chromium 边缘物理折射 + 指针内光晕，不要弹簧透镜/滑块）**：
+
+```html
+<link rel="stylesheet" href="/static/liquid-glass.css">
+<script src="/static/liquid-glass-lens.js" defer></script>
+```
+
 **npm / 打包工具**（Vite、webpack、Next.js、Nuxt……；服务端渲染时 import 也不会报错）：
 
 ```bash
-npm i github:decli/LiquidGlassUI#v1.4.0
+npm i github:decli/LiquidGlassUI#v1.5.0
 ```
 
 ```js
 import 'liquid-glass-ui/liquid-glass.css';
-import LiquidGlass from 'liquid-glass-ui';
-LiquidGlass.init({ storageKey: 'myapp.glass' });   // 可选：改配置
+import LiquidGlass from 'liquid-glass-ui';          // 完整交互套件
+// 或只要轻量折射增强层：import 'liquid-glass-ui/lens';
+LiquidGlass.init({ storageKey: 'myapp.glass' });    // 可选：改配置
 ```
 
 **浏览器原生 ES 模块**：`import LiquidGlass from '/static/liquid-glass.mjs'`（`liquid-glass.js` 放在同一目录）。
@@ -114,8 +126,9 @@ cp -r LiquidGlassUI/liquid-glass-ui 你的项目/.claude/skills/
 liquid-glass-ui/                 ← skill 本体（整个文件夹拷走即可）
 ├── SKILL.md                     skill 入口：什么时候用、工作流程、不能破的规则
 ├── assets/
-│   ├── liquid-glass.css         令牌 + 玻璃材质 + 组件 + 分档
-│   ├── liquid-glass.js          交互层（ES5，通用模块）：折射、透镜、液态滑块、分段开关的浮起与拖动、指尖光、玻璃提示、HDR、三档
+│   ├── liquid-glass.css         三层渐进样式：无外框双极菲涅尔玻璃 + 全部组件 + 分档与高对比无障碍兜底
+│   ├── liquid-glass.js          全量交互层（ES5，通用模块）：超椭圆斯涅尔折射、透镜、液态滑块、分段开关浮起与拖动、指尖光、玻璃提示、HDR、三档
+│   ├── liquid-glass-lens.js     轻量增强层（ES5，零依赖）：仅 Chromium 超椭圆斯涅尔物理折射 + 指针内光晕 + 无障碍实时切换
 │   ├── liquid-glass.mjs         ES 模块入口（import LiquidGlass from …）
 │   ├── liquid-glass.d.ts        TypeScript 类型
 │   └── demo/index.html          完整演示页
@@ -127,35 +140,33 @@ liquid-glass-ui/                 ← skill 本体（整个文件夹拷走即可�
 │   └── design-decisions.md      设计决策记录
 └── scripts/
     ├── check.mjs                静态检查（只要 Node）
-    ├── shoot.mjs                真浏览器截图 + 三档 / 折射 / 分段开关校验（要 Playwright）
+    ├── shoot.mjs                真浏览器截图 + 三档 / 折射 / 分段开关 / 无障碍校验（要 Playwright）
     ├── accent.mjs               一个颜色 → 浅深两套主色令牌的 CSS（换品牌色）
-    ├── displacement_map.py      位移贴图 / 静态 SVG 滤镜生成器
+    ├── displacement_map.py      超椭圆斯涅尔置换贴图 / 2 原语静态 SVG 滤镜生成器
     └── hdr_png.py               HDR 高光贴片生成器
 design/                          定稿截图（由 scripts/shoot.mjs 拍的）
-package.json                     npm i github:decli/LiquidGlassUI 装的就是它（包里只有 assets 下那四个文件）
+package.json                     npm i github:decli/LiquidGlassUI 装的就是它（包里只有 assets 下那五个文件）
 tools/package_skill.py           把 liquid-glass-ui/ 打成 .skill（与官方 skill-creator 同格式，可复现）
 .github/workflows/skill.yml      检查 → 打包 →（推版本标签时）发布到 Releases
 ```
 
 ## 浏览器
 
-| 浏览器 | 效果 |
+| 浏览器 | 层级与效果 |
 |---|---|
-| Chrome / Edge 90+（及其内核的浏览器） | 全部：模糊 + 边缘折射 + 流动动效；HDR 屏上有 HDR 高光 |
-| Safari、Firefox（支持 `backdrop-filter` 的版本） | 模糊 + 高光环 + 流动动效，不折射 |
-| 更老的浏览器 | 实色玻璃，动效照常 |
-| IE11 | 脚本不执行，样式表给实色兜底；页面照样能用 |
+| 桌面 / Android Chrome、Edge 90+（及其内核） | **Tier 2 / 3**：无外框双极内菲涅尔清透玻璃 + 超椭圆斯涅尔单通 2 原语边缘物理折射 + 流动动效；HDR 屏上有 HDR 高光 |
+| Safari、Firefox、iOS 浏览器（WebKit） | **Tier 1**：无外框纯 CSS 双极内菲涅尔光 + 轻量 `blur` + `saturate(195%)` + 指针内光晕 + 流动动效，不触发 `@supports(url())` 假阳性变白 |
+| 系统开启「减少透明度」/「增强对比度」 | **Tier 3（无障碍兜底）**：高对比实底（`--lg-solid-hc`）+ 清晰边框，关闭全部滤镜与折射 |
+| 不支持 `backdrop-filter` 的老浏览器 / IE11 | 实色兜底；IE11 脚本不执行，页面功能完好 |
 
 ## 改完怎么验
 
 ```bash
-node liquid-glass-ui/scripts/check.mjs         # ES5、不改 class、令牌一致、类名没拼错、版本号各处一致、服务端渲染时 import 不报错、
-                                               # 品牌色推导（默认蓝复现样式表、一圈色相字都压得住）
-node liquid-glass-ui/scripts/shoot.mjs         # 拍演示页整套截图，并验：三档分得开、每个能点的元素悬停都有反馈、所有玻璃同一种材质、
-                                               # 玻璃正中逐像素不动而外圈在弯、分段开关与玻璃导航条按住 / 拖 / 甩 / 橡皮筋都对、
-                                               # 真滚动条 + 2 倍屏下点表格每一行滚动条都不闪、几种引入方式都能用、
-                                               # 换品牌色 / 展开态 / 按下落回 / 局部实色 / 「还在进行」都对（需要 Playwright）
-python3 liquid-glass-ui/scripts/displacement_map.py --selftest   # 位移曲线不折叠、九宫格拼回去和整张一样
+node liquid-glass-ui/scripts/check.mjs         # ES5、不改 class、令牌一致、无 @supports(url) 坑、三处超椭圆斯涅尔常数一致、版本号一致、SSR 安全、品牌色推导
+node liquid-glass-ui/scripts/shoot.mjs         # 拍演示页整套截图，并验：三档分得开、全元素悬停反馈、玻璃材质一致、
+                                               # 超椭圆斯涅尔折射（正中逐像素不动而外圈在弯）、分段开关与玻璃导航条拖动/甩/橡皮筋、
+                                               # 真滚动条 + 2 倍屏不闪、全量与轻量 lens 脚本引入、无障碍高对比实底兜底（需要 Playwright）
+python3 liquid-glass-ui/scripts/displacement_map.py --selftest   # 超椭圆斯涅尔曲线处处严格单调不折叠、对称性与平中心检验
 python3 liquid-glass-ui/scripts/hdr_png.py --verify liquid-glass-ui/assets/liquid-glass.js
 ```
 
@@ -165,9 +176,9 @@ python3 liquid-glass-ui/scripts/hdr_png.py --verify liquid-glass-ui/assets/liqui
 
 ## 发布新版本
 
-1. 把 `liquid-glass-ui/assets/liquid-glass.js` 里的 `version: '…'`，以及 CSS / JS 文件头的版本号，改成新版本（比如 `1.0.1`）。
+1. 把 `liquid-glass-ui/assets/liquid-glass.js`、`liquid-glass-lens.js`、`liquid-glass.css` 文件头、脚本里的 `version: '…'` 与 `package.json` 改成新版本（比如 `1.5.0`）。
 2. 提交、推到 `main`。
-3. 工作流检查通过后，发现 `v1.0.1` 还没有发布过，就自动建好标签和 Release，挂上 `liquid-glass-ui.skill` 与校验和。
+3. 工作流检查通过后，发现 `v1.5.0` 还没有发布过，就自动建好标签和 Release，挂上 `liquid-glass-ui.skill` 与校验和。
    已经发布过的版本不会被覆盖；检查没过就不发布。
 
 也可以推一个 `vX.Y.Z` 标签，或在 Actions 页面手动运行「打包 .skill」并填上标签来发布。
@@ -183,17 +194,9 @@ python3 liquid-glass-ui/scripts/hdr_png.py --verify liquid-glass-ui/assets/liqui
 
 ## English
 
-**Liquid Glass UI** is a dependency-free kit (one CSS file + one ES5 script) that brings Apple's Liquid Glass material to web
-apps: iOS 26-style edge refraction inside `backdrop-filter` (Chromium) — the rim magnifies and slightly
-disperses what is behind it while the centre stays pixel-exact (a non-folding inward displacement curve on a nine-slice map,
-no blur layer, veil or gate in the chain, so Chrome's Skia Graphite backend on macOS renders it without a seam) —
-fluid spring-driven hover lenses, liquid selection sliders, a tab-bar-style segmented control whose thumb lifts into a
-refracting lens you can drag (rubber-band ends, flick deformation), pointer-following glow, glass tooltips, HDR highlights,
-an iPadOS-style grouped sidebar, and a
-Full / Lite / Off switch with automatic fallback on software-rendered GPUs. Since 1.4 (after a comparison with
-[Solid Glass](https://github.com/deeplethe/solid-glass)) one brand colour drives the whole accent palette for both themes
-(`LiquidGlass.setAccent('#7c3aed')` or `scripts/accent.mjs`, derived in OKLCH with guaranteed text contrast), and the kit adds
-progress / busy indicators that move only while something is running, `data-lg-solid` for opaque regions, lit grooves, pressed
-states that sit down, held-open triggers and theme-aware `color-scheme`. It is also a Claude skill: copy
-`liquid-glass-ui/` into `~/.claude/skills/` and ask Claude to restyle a UI in Liquid Glass. Docs are in Chinese;
-the script's built-in messages switch to English when `<html lang>` is not Chinese. MIT licensed.
+**Liquid Glass UI** is a dependency-free web kit (one CSS file + an ES5 interaction engine, plus a lightweight `liquid-glass-lens.js` option) built on a **3-tier progressive architecture** inspired by [kube.io](https://kube.io/blog/liquid-glass-css-svg/), [shuding/liquid-glass](https://github.com/shuding/liquid-glass), and [liquidglassdesign.com](https://liquidglassdesign.com/blog/liquid-glass-web-performance-fallbacks):
+1. **Tier 1 (All modern browsers)**: Borderless pure CSS bipolar diagonal inner Fresnel lighting (`conic-gradient(from 315deg)` + inset specular volume glow) + lightweight `blur(8–14px)` + `saturate(195%)` + passive pointer inner glow — never uses `@supports (backdrop-filter: url(...))`, so Safari and Firefox degrade seamlessly without whiteout.
+2. **Tier 2 (Desktop/Android Chromium)**: Generates a cached convex displacement map once per geometry from the Convex Squircle formula $y = \sqrt[4]{1 - (1 - x)^4}$ and Snell's Law ($n = 1.5$, zero-pedestal strictly non-folding), applied through a **2-primitive** SVG filter (`<feImage>` + `<feDisplacementMap>`, 92.6% fewer primitives than v1.4's 27-primitive RGB chain and zero chromatic artifacts or Skia Graphite seams).
+3. **Tier 3 (Accessibility fallback)**: `prefers-reduced-transparency: reduce` and `prefers-contrast: more` switch cleanly to high-contrast solid surfaces with all filters disabled.
+
+It also includes spring-driven hover lenses (pure CSS, zero nested backdrop-filter), liquid selection sliders, tab-bar-style draggable segmented controls with lifted refracting lenses, OKLCH one-color brand accent palettes, busy/progress indicators, HDR highlights, and a Full / Lite / Off switch. Copy `liquid-glass-ui/` into `~/.claude/skills/` to use it as a Claude skill. MIT licensed.

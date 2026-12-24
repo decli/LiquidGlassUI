@@ -15,12 +15,12 @@ description: >-
 
 # Liquid Glass UI
 
-一套照 Apple Liquid Glass 做的网页材质与组件：控制层（侧栏、页头胶囊、弹出层、工具条、提示）是会折射的玻璃，
-内容层（卡片、表格）是不透光的「实心厚玻璃」；悬停是一颗会流动的清玻璃透镜，选中是一块前沿先到、后沿后到的液态滑块；
-分段开关像 iOS 26 的标签栏，按住任一项它浮起成一块盖在字上面、会折射的透镜，能拖、拖过两端像橡皮筋；
-还有一条浮在内容上面的玻璃导航条（`.lg-seg--glass`，图标 + 字）。
-玻璃边的折射照 iOS 26：边上那一圈把背后的内容放大、带一点彩边，正中一个像素都不动。
-不需要构建、不依赖任何库、不走 CDN；不加载脚本页面照样能用。脚本引进来就自己跑：页面里两行标签，或者 `npm i` 之后 import 一次。
+一套照 Apple Liquid Glass 做的三层渐进网页材质与组件：
+- **底层（全浏览器）**：无外框纯 CSS 双极斜对角内菲涅尔光 + 轻量 `blur(8–14px)` + `saturate(195%)` + 指针内光晕；绝不对 `backdrop-filter: url()` 做 `@supports`，Safari / Firefox 无缝降级为清透内反光玻璃。
+- **增强层（仅桌面/Android Chromium）**：按超椭圆凸面 $y = \sqrt[4]{1-(1-x)^4}$ + 斯涅尔定律（$n = 1.5$）生成一次凸面置换贴图，以单通 2 原语滤镜（`<feImage>` + `<feDisplacementMap>`）为压在内容上的浮层做真边缘物理折射，零彩边伪影、零快照开销。
+- **无障碍兜底**：`prefers-reduced-transparency: reduce` 与 `prefers-contrast: more` 自动切高对比实底并关闭滤镜。
+
+控制层（侧栏、页头胶囊、弹出层、工具条、提示）是清透液态玻璃，内容层（卡片、表格）是不透光的「实心厚玻璃」；悬停是纯 CSS 双极菲涅尔流动透镜（零嵌套 `backdrop-filter` 开销），选中是液态滑块，分段开关与玻璃导航条（`.lg-seg--glass`）支持按住浮起成超椭圆斯涅尔透镜拖动。不需要构建、不依赖任何库、不走 CDN。
 
 这里的每个数值和做法都经过了多轮真机评审——先用现成的，别从零重写。
 
@@ -28,20 +28,21 @@ description: >-
 
 | 路径 | 是什么 | 什么时候用 |
 |---|---|---|
-| `assets/liquid-glass.css` | 令牌（浅 / 深 / 跟随系统）+ 玻璃材质 + 全部组件 + 分档与无障碍 | 拷进项目 |
-| `assets/liquid-glass.js` | ES5 交互层（通用模块：`<script>` / CommonJS / 打包工具都能用，服务端渲染时是不报错的替身）：分档、折射（九宫格位移贴图 + 滤镜链）、透镜、液态滑块、分段开关的浮起与拖动、指尖光、玻璃提示、HDR | 拷进项目 |
+| `assets/liquid-glass.css` | 三层渐进样式：令牌（浅 / 深 / 跟随系统）+ 无外框双极菲涅尔玻璃材质 + 全部组件 + 分档与高对比无障碍兜底 | 拷进项目 |
+| `assets/liquid-glass.js` | 全量 ES5 交互层（通用模块，SSR 安全）：分档、超椭圆斯涅尔 2 原语折射、悬停透镜、液态滑块、分段开关浮起与拖动、指尖光、玻璃提示、HDR | 拷进项目（全功能） |
+| `assets/liquid-glass-lens.js` | 轻量 ES5 增强层（SSR 安全，体积仅全量脚本 1/17）：仅 Chromium 超椭圆斯涅尔物理折射 + 指针内光晕 + 无障碍实时切换 | 只要三层渐进玻璃 + 折射、不要弹簧动效时 |
 | `assets/liquid-glass.mjs`、`assets/liquid-glass.d.ts` | ES 模块入口、TypeScript 类型 | 项目用 ES 模块 / TypeScript 时一起拷 |
 | `assets/demo/index.html` | 完整的演示页（侧栏、页头、表单、分段、表格、弹出菜单、命令面板、登录页、折射演示） | **写标记前先打开看、照抄结构** |
-| `scripts/check.mjs` | 静态检查：ES5、不改 class、令牌一致、类名没拼错、品牌色推导（只要 Node） | 改过 CSS / JS 之后 |
-| `scripts/shoot.mjs` | 真浏览器截图 + 三档可区分校验（要 Playwright） | 交付前；给用户看效果 |
+| `scripts/check.mjs` | 静态检查：ES5、不改 class、令牌一致、无 `@supports(url)` 坑、三处折射常数一致、品牌色推导（只要 Node） | 改过 CSS / JS 之后 |
+| `scripts/shoot.mjs` | 真浏览器截图 + 三档 / 折射 / 分段开关 / 无障碍 / 轻量脚本校验（要 Playwright） | 交付前；给用户看效果 |
 | `scripts/accent.mjs` | 一个颜色 → 浅深两套主色令牌的 CSS（同 `LiquidGlass.setAccent`；`--report` 列对比度） | 用户要换品牌色时 |
-| `scripts/displacement_map.py` | 离线生成位移贴图 / 固定尺寸元素的完整 SVG 滤镜；`--selftest`（不折叠、正中不动、九宫格拼回去一样） | 调折射参数、做不带脚本的静态折射 |
+| `scripts/displacement_map.py` | 离线生成超椭圆斯涅尔置换贴图 / 固定尺寸元素的 2 原语静态 SVG 滤镜；`--selftest`（处处不折叠、平中心、对称） | 调折射参数、做不带脚本的静态折射 |
 | `scripts/hdr_png.py` | 生成 HDR 高光贴片（16 位 PNG + cICP） | 换高光形状、核对内嵌的那张 |
 | `references/design-spec.md` | 定稿的设计规范：令牌、每个组件的尺寸、动效参数、三档定义 | 做任何视觉决定时 |
 | `references/integration.md` | 接入指南：组件类、data 属性、配置、接口、框架、CSP、检查清单 | 接进项目时 |
-| `references/principles.md` | 技术原理：玻璃怎么搭、折射的位移曲线与滤镜链、九宫格、HDR、弹簧、分段开关的浮起与拖动、分档、背景根 | 改算法或解释原理时 |
-| `references/pitfalls.md` | 48 个「不报错、只是静静地坏掉」的坑，按症状查 | 出现诡异现象时先查 |
-| `references/design-decisions.md` | 每轮评审指出了什么、为什么这样改 | 用户想改风格、或你想「改回」某个做法之前 |
+| `references/principles.md` | 技术原理：三层架构、双极内菲涅尔玻璃、超椭圆斯涅尔 2 原语折射、HDR、弹簧、分档、背景根 | 改算法或解释原理时 |
+| `references/pitfalls.md` | 50 个「不报错、只是静静地坏掉」的坑，按症状查 | 出现诡异现象时先查 |
+| `references/design-decisions.md` | 每轮评审指出了什么、为什么这样改（含 1.5.0 第十八轮重构记录） | 用户想改风格、或你想「改回」某个做法之前 |
 
 ## 工作流程
 
@@ -49,16 +50,17 @@ description: >-
 
 - **哪些是控制层、哪些是内容层。** 浮在内容上面、里面是按钮和少量文字的（导航、页头、工具条、弹出层、提示）做成玻璃；
   卡片、表格、表单分组做成实心厚玻璃（`.lg-card`）。玻璃叠玻璃会糊，字读不清。
-- **页面底用纯色**，不要为了「让玻璃显出来」铺点阵、字纹、大图——评审里被嫌丑过两次。折射只给背后真有内容的玻璃（弹出层、底部保存条）。
-- **运行环境**：离线内网？老浏览器？远程桌面？套件已经处理（全本地文件、ES5、三档 + 自动降级），但要在交付说明里写清楚用户能怎么切。
+- **页面底用纯色**，不要为了「让玻璃显出来」铺点阵、字纹、大图——评审里被嫌丑过两次。折射只给背后真有内容的 L1 浮层（弹出层、命令面板、底部保存条、压在图片/滚动内容上的元素）。
+- **运行环境**：离线内网？老浏览器？远程桌面？只要纯三层玻璃 + 物理折射还是全量弹簧动效？套件已经处理（全本地文件、ES5、三层渐进 + 三档 + 自动降级），但要在交付说明里写清楚用户能怎么切。
 
 ### 2. 接入
 
 1. 引入，按项目的形态选一种（`references/integration.md` §1）：
-   - **普通页面 / 服务端模板**：把 `assets/liquid-glass.css`、`assets/liquid-glass.js` 拷进项目静态目录（保留文件头注释），
+   - **普通页面 / 服务端模板（全量交互）**：把 `assets/liquid-glass.css`、`assets/liquid-glass.js` 拷进项目静态目录（保留文件头注释），
      `<head>` 里一个 `<link>`、一个 `<script>`——脚本放 `<head>` 时自己会在页面画出来之前写好档位，不用再加内联脚本。
-   - **有打包工具的前端工程**（Vite、webpack、Next.js、Nuxt）：`npm i github:decli/LiquidGlassUI#v1.4.0`（用户能访问这个仓库时），
-     入口里 `import 'liquid-glass-ui/liquid-glass.css'` + `import LiquidGlass from 'liquid-glass-ui'`；访问不了就把 assets 下四个文件拷进项目，
+   - **极简三层模式（只要玻璃 + 物理折射 + 指针光）**：引入 `assets/liquid-glass.css` + `assets/liquid-glass-lens.js`。
+   - **有打包工具的前端工程**（Vite、webpack、Next.js、Nuxt）：`npm i github:decli/LiquidGlassUI#v1.5.0`（用户能访问这个仓库时），
+     入口里 `import 'liquid-glass-ui/liquid-glass.css'` + `import LiquidGlass from 'liquid-glass-ui'`（或轻量版 `import 'liquid-glass-ui/lens'`）；访问不了就把 assets 下文件拷进项目，
      照样 import 相对路径。要改配置在 import 之后调 `LiquidGlass.init({ … })`。服务端渲染时 import 不会报错，不用 `typeof window` 判断。
 2. 不要在组件里初始化、也不要在路由切换后调什么：脚本用 `MutationObserver` 自己发现变化。`init()` 整页一份，只在启动时调。
 3. 按 `assets/demo/index.html` 的结构给页面元素套组件类。凡是玻璃都带 `.lg-glass`，再加具体组件类
@@ -82,9 +84,8 @@ description: >-
 node scripts/check.mjs [你的.css 你的.js 你的页面.html]   # 不给参数就查套件自己
 node scripts/shoot.mjs --url http://localhost:8080/ [--key 你的档位存储键] [--hover '悬停哪一项']
 # 浅 / 深 × 三档 6 张全屏 + 三档校验；不给 --url 就拍演示页的整套截图，
-# 并逐个悬停演示页里每一个能点的元素（都要有反馈）、核对所有玻璃是同一种材质、
-# 核对玻璃正中和不折射时逐像素一样而外圈在弯、把分段开关按住 / 拖 / 甩 / 拉过两端 / 精简档都过一遍，
-# 再另开一个真画滚动条、真按 2 倍渲染的浏览器，点表格每一行、看滚动条闪不闪
+# 并逐个悬停演示页里每一个能点的元素、核对玻璃材质一致性、超椭圆斯涅尔折射、分段开关与玻璃导航条、
+# 真滚动条 2 倍屏、全量与轻量 lens 脚本引入、无障碍高对比实底兜底
 ```
 
 然后按 integration.md §11 的清单真机过一遍（设备像素比 1 和 2、快速划过菜单、跨很远换选中、打开弹出层、系统无障碍设置）。
@@ -93,33 +94,33 @@ node scripts/shoot.mjs --url http://localhost:8080/ [--key 你的档位存储键
 
 ## 不能破的规则（以及为什么）
 
-1. **滤镜不挂在带投影的元素上。** 玻璃 = 宿主（位置、圆角、投影，背景透明）+ `::before`（底色 + backdrop-filter）+ `::after`（高光环）。
-   Chromium 按「含投影的溢出范围」算滤镜坐标，挂在宿主上折射会整片错位。
+1. **滤镜不挂在带外投影的元素上。** 玻璃 = 无外框宿主（位置、圆角、外投影，背景透明）+ `::before`（清透底色 + 双极内菲涅尔体积柔光 + `backdrop-filter`）+ `::after`（1.25px 双极斜对角菲涅尔高光环）。
+   Chromium 按「含外投影的溢出范围」算滤镜坐标，外投影留在宿主、内菲涅尔与滤镜放在 `::before` 互不干扰。
 2. **玻璃的祖先不加 `opacity` / `filter` / `mask` / `clip-path`，弹出动画只动 `transform`、不淡入。**
    否则那个祖先成了「背景根」，玻璃采不到页面，淡入那几百毫秒会跳亮。遮罩只调暗、不模糊。
 3. **玻璃宿主 `background: transparent`。** `<button>` 的默认浅灰底会垫在玻璃下面，同一种玻璃一深一浅。
 4. **玻璃脚本只写 `data-*`、内联样式和自己插入的元素，不增删页面元素的 class；只用 ES5。**
    页面脚本常按 `className` 全等判断；老浏览器上一处 ES6 语法就是整个文件不执行。`check.mjs` 两条都拦。
-5. **不信 `CSS.supports` 对 `backdrop-filter: url()` 的回答**，按浏览器品牌判断是否 Chromium；非 Chromium 只模糊。
+5. **绝对不写 `@supports (backdrop-filter: url(...))`，也不信 `CSS.supports` 对 `backdrop-filter: url()` 的回答**，按浏览器品牌排除 iOS 后判断桌面/Android Chromium；Safari / Firefox 走纯 CSS 双极内菲涅尔清透玻璃，零假阳性变白坑。
 6. **三档按看得见、摸得着的东西分**（精简 = 实色 + 动画直接到位；关闭 = 连透镜、滑块、高光环一起撤），点了当场弹一句提示；
    开关的显示条件用 `data-lg-js`，别用会被「关闭」撤掉的 `data-lg-lens`。
 7. **宽的项放大 ≤ 1.5%，表格行 0。** 放大以中心为原点，宽项放大一点左边的字就跳。
 8. **一个功能一个入口；说明（灰）与报错（红）分开；同一类控件同一套悬停动作**（浮起 1px + 投影加深 + 指尖光，白按钮的光带主色）。
 9. **`:active` 写在 `:hover` 后面；`data-theme` 写在 `<html>` 上。**
-10. **降级不能坏功能**：没有脚本、IE11、减少动态效果、减少透明度、增强对比度，每种都要能用。
-11. **会折射的元素只平移、不缩放；位移曲线往里取样、取样位置处处单调。** 缩放会把透过它的东西重采样得发糊；
-   往外取样是缩小加重影，曲线折叠（某处 D′ < −1）是边上的字画两遍。改折射参数后跑 `displacement_map.py --selftest` 与 `shoot.mjs`。
+10. **降级不能坏功能**：没有脚本、IE11、减少动态效果、减少透明度（`prefers-reduced-transparency`）、增强对比度（`prefers-contrast`），每种都要能用。
+11. **会折射的元素只平移、不缩放；滤镜链只保留 2 原语（`<feImage>` + `<feDisplacementMap>`），位移曲线处处严格单调不折叠，不给悬停透镜叠嵌套 `backdrop-filter` 或多通 RGB 色散。** 改折射参数后跑 `displacement_map.py --selftest`、`check.mjs` 与 `shoot.mjs`。
 
 违反其中一条时，先读 `references/pitfalls.md` 里对应的那一条再动手。
 
 ## 常见需求怎么做
 
 - **「给我的后台 / 管理页换成液态玻璃」**：按上面的工作流程；侧栏用分组底板（design-spec.md §4.2），这是评审后定稿的样子。
+- **「只要轻量的液态玻璃 + 物理折射，不要弹簧透镜/滑块」**：直接引 `liquid-glass.css` + `liquid-glass-lens.js`（或 `import 'liquid-glass-ui/lens'`）。
 - **「只要毛玻璃，不要那么多动效」**：照常接入，把缺省档设成精简（`<head>` 脚本里没存值时写 `lite`），或者只用 CSS、不加载脚本。
 - **「背景是图片 / 视频，想看到折射」**：给侧栏、页头胶囊加 `data-lg-refract`（背后有内容时折射才有意义）；注意 pitfalls.md #16 的性能。
 - **「在 React / Vue / Next.js 里用」**：入口里 import 样式和脚本各一次即可（服务端渲染安全），状态用 `aria-*` 表达；见 integration.md §1 B 与 §9。
 - **「封装成库给别的项目用」**：已经是了——仓库根的 `package.json` 让 `npm i github:decli/LiquidGlassUI` 直接可用，
-  包里只有 `liquid-glass.css / .js / .mjs / .d.ts` 四个文件；不要再包一层类或组件，接口就是全局的 `LiquidGlass`（integration.md §6）。
+  包里包含 `liquid-glass.css / .js / -lens.js / .mjs / .d.ts` 五个文件；不要再包一层类或组件，接口就是全局的 `LiquidGlass`（integration.md §6）。
 - **「换成别的品牌色」**：`node scripts/accent.mjs '#品牌色' --report`，把输出的 CSS 放在 `liquid-glass.css` 后面引入，把对比度那两行告诉用户
   （亮黄、亮绿这类按钮上会换成深色字、字的颜色会压暗——这是对比度要求，不是 bug）。要让最终用户自己挑颜色：`LiquidGlass.setAccent(颜色)`。
 - **「暗色为主」**：`<html data-theme="dark">`；`color-scheme` 已经跟着主题，滚动条、下拉列表不用另管。

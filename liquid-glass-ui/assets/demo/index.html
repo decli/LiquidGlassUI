@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Liquid Glass UI · 演示</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="../liquid-glass.css">
 <script>
 /*
@@ -48,8 +49,10 @@
   .demo-drop {
     position: absolute; left: 0; top: 0; width: 220px; height: 84px; border-radius: 42px; cursor: grab; touch-action: none;
     display: flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 650; color: var(--lg-ink);
-    box-shadow: var(--lg-edge), var(--lg-shadow); --lg-b: .6px; --lg-t: rgba(255, 255, 255, .1);
+    box-shadow: var(--lg-shadow); --lg-b: 6px; --lg-rb: .6px; --lg-t: rgba(255, 255, 255, .12);
   }
+  :root[data-theme="dark"] .demo-drop { --lg-t: rgba(28, 34, 44, .18); }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]):not([data-theme="dark"]) .demo-drop { --lg-t: rgba(28, 34, 44, .18); } }
   .demo-drop:active { cursor: grabbing; }
   .demo-bottom-pad { height: 30px; }
   /* 玻璃导航条演示：一块能滚的内容，导航条粘在它底部，内容从玻璃底下滚过。
@@ -65,7 +68,7 @@
   .demo-post p { margin: 4px 0 9px; color: var(--lg-ink-2); font-size: 12.5px; line-height: 1.55; }
   .demo-bar { display: block; height: 6px; border-radius: 3px; background: var(--lg-well); overflow: hidden; }
   .demo-bar > i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--lg-pro-top), var(--lg-accent)); }
-  .lg-glass.demo-tabbar { position: sticky; bottom: 10px; z-index: 2; margin: 12px 0 10px; box-shadow: var(--lg-edge), var(--lg-shadow); }
+  .lg-glass.demo-tabbar { position: sticky; bottom: 10px; z-index: 2; margin: 12px 0 10px; box-shadow: var(--lg-shadow); }
   /* 品牌色的色块；进度那一行 */
   .demo-swatch { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; vertical-align: -1px; box-shadow: 0 0 0 .5px rgba(15, 23, 42, .25); }
   .demo-task { display: flex; align-items: center; font-size: 13px; }
@@ -267,9 +270,9 @@
 
           <section class="lg-card">
             <h2 class="lg-card-title">折射演示</h2>
-            <p class="lg-hint">把玻璃拖到字上。Chrome / Edge 的「完整」档下，这一小块玻璃整块是一个透镜（<code>data-lg-refract="lens"</code>）：
-              从中线往边上越弯越厉害，边上把背后的字和条纹放大、弯折（还带一点彩边），中线附近几乎不动；其他浏览器只模糊。
-              大块面板用默认的写法：只有边上那一圈在弯、正中原样。花纹只放在这一小块里——整页铺底纹是噪声。</p>
+            <p class="lg-hint">把玻璃拖到字上。Chromium「完整」档下，按超椭圆凸面 <code>y = ∜(1−(1−x)⁴)</code> 与斯涅尔定律（n = 1.5）生成一次置换贴图、
+              以单通 2 原语滤镜实现真边缘物理折射（<code>data-lg-refract="lens"</code>）：边缘把背后的字和条纹放大弯折，中线附近保持锐利清晰、零彩边伪影；
+              Safari / Firefox 无缝降级为无外框双极内菲涅尔清透玻璃；开启系统「降低透明度」则切换高对比实底。</p>
             <div class="demo-row demo-section">
               <div class="lg-seg lg-seg--sm" role="group" aria-label="这块玻璃" id="lab-solid">
                 <button type="button" aria-pressed="true" data-solid="">透光</button>

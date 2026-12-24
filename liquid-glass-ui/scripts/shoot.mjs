@@ -37,6 +37,9 @@ const modeKey = opt('--key', 'lg.glass');
 const hoverSel = opt('--hover', null);
 
 async function loadPlaywright() {
+  if (process.env.PLAYWRIGHT_PATH && existsSync(process.env.PLAYWRIGHT_PATH)) {
+    return await import(pathToFileURL(process.env.PLAYWRIGHT_PATH).href);
+  }
   try { return await import('playwright'); } catch (e) { /* 本地没装，找全局 */ }
   const g = execSync('npm root -g').toString().trim();
   for (const f of ['playwright/index.mjs', 'playwright/index.js']) {
@@ -51,6 +54,8 @@ function serve(dir) {
   return new Promise(ok => {
     const srv = createServer(async (req, res) => {
       const u = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+      if (u === '/favicon.ico') { res.writeHead(204).end(); return; }
+      if (u.endsWith('/__blank__.html')) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end('<!DOCTYPE html>'); return; }
       const f = resolve(dir, '.' + u + (u.endsWith('/') ? 'index.html' : ''));
       if (!f.startsWith(dir + sep)) { res.writeHead(403).end(); return; }
       let body;
@@ -68,10 +73,10 @@ const base = userUrl || `http://127.0.0.1:${srv.address().port}/demo/`;
 const failures = [];
 
 /** 开一页：先写好主题和档位（localStorage），再打开 */
-async function open({ theme = 'light', mode = 'full', w = 1440, h = 900, dpr = 1, query = '', reduce = false } = {}) {
+async function open({ theme = 'light', mode = 'full', w = 1440, h = 900, dpr = 1, query = '', reduce = false, contrast = 'no-preference' } = {}) {
   // 主题三管齐下：演示页读 localStorage；按系统走的页面看 colorScheme；其余的直接在 <html> 上写 data-theme
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: dpr, colorScheme: theme === 'dark' ? 'dark' : 'light',
-    reducedMotion: reduce ? 'reduce' : 'no-preference' });
+    reducedMotion: reduce ? 'reduce' : 'no-preference', contrast });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
@@ -715,7 +720,26 @@ async function importCheck() {
     });
     if (!r.chain || r.off !== 0 || r.on !== 2) { fail('init({ presets: false }) 应当撤掉滑块、再 true 长回来，并返回自己，实际 ' + JSON.stringify(r)); }
   });
-  console.log('  引入方式：<head> 两行（不闪）、原生 ES 模块、引两次只跑一份、init 换配置都对');
+  await run('轻量 lens 脚本', `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><link rel="stylesheet" href="../liquid-glass.css"></head>
+<body class="lg-page"><div class="lg-glass lg-panel" style="width:240px;height:110px"></div><script src="../liquid-glass-lens.js"></script></body></html>`, null, async p => {
+    const r = await p.evaluate(() => {
+      const panel = document.querySelector('.lg-panel');
+      return {
+        api: !!(window.LiquidGlassLens && window.LiquidGlassLens.supported),
+        tier: document.documentElement.getAttribute('data-lg-tier'),
+        on: panel.hasAttribute('data-lg-refract-on'),
+        ref: panel.style.getPropertyValue('--lg-ref'),
+        bf: getComputedStyle(panel, '::before').backdropFilter
+      };
+    });
+    if (!r.api || r.tier !== 'l2' || !r.on || !/^url\(#lg-lens-\d+\)$/.test(r.ref) || !/url\(/.test(r.bf)) {
+      fail('轻量 liquid-glass-lens.js 应当在 Chromium 下开启 L2 物理折射，实际 ' + JSON.stringify(r));
+    }
+  });
+  await run('全量 + 轻量共存', page('<script src="../liquid-glass.js"></script><script src="../liquid-glass-lens.js"></script>', ''), null, async p => {
+    if (await thumbs(p) !== '11') { fail('同时引入 liquid-glass.js 与 liquid-glass-lens.js 不应冲突'); }
+  });
+  console.log('  引入方式：<head> 两行（不闪）、原生 ES 模块、引两次只跑一份、init 换配置、轻量 lens 脚本与共存都对');
 }
 
 if (!checkOnly) { await mkdir(outDir, { recursive: true }); }
@@ -875,8 +899,57 @@ async function extrasCheck() {
   if (rm.fill < 0.98) { bad.push(`减少动态效果：不知道要多久的进度条只铺了 ${(rm.fill * 100).toFixed(0)}%，看着像真有进度`); }
   await close(q, 'extras reduced-motion');
 
-  bad.forEach(b => failures.push('1.4 增强：' + b));
-  console.log(`  1.4 增强：品牌色（换色、深色、亮黄换深色字、撤回）、color-scheme、展开态、按下落回、凹槽、局部实色、「还在进行」与减少动态效果${bad.length ? `，${bad.length} 处不对` : '都对'}`);
+  // 第三层无障碍兜底：prefers-contrast: more / prefers-reduced-transparency: reduce → 切高对比实底、关滤镜与折射
+  const hcO = await open({ mode: 'auto', contrast: 'more' });
+  const hc = await hcO.page.evaluate(() => {
+    const sb = document.querySelector('.lg-sidebar'), bar = document.querySelector('.lg-toolbar--sticky');
+    return {
+      tier: document.documentElement.getAttribute('data-lg-tier'),
+      sbBf: getComputedStyle(sb, '::before').backdropFilter,
+      barOn: bar.hasAttribute('data-lg-refract-on'),
+      barBf: getComputedStyle(bar, '::before').backdropFilter
+    };
+  });
+  if (hc.tier !== 'l0' || hc.sbBf !== 'none' || hc.barOn || hc.barBf !== 'none') {
+    bad.push(`无障碍高对比兜底：prefers-contrast: more 时应当切 l0 高对比实底且关闭滤镜与折射，实际 ${JSON.stringify(hc)}`);
+  }
+  await close(hcO, 'extras contrast');
+
+  const rtO = await open({ mode: 'auto' });
+  const rtCdp = await rtO.ctx.newCDPSession(rtO.page);
+  await rtCdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] });
+  await rtO.page.waitForTimeout(300);
+  const rt = await rtO.page.evaluate(() => {
+    const sb = document.querySelector('.lg-sidebar'), bar = document.querySelector('.lg-toolbar--sticky');
+    return {
+      tier: document.documentElement.getAttribute('data-lg-tier'),
+      sbBf: getComputedStyle(sb, '::before').backdropFilter,
+      barOn: bar.hasAttribute('data-lg-refract-on'),
+      barBf: getComputedStyle(bar, '::before').backdropFilter
+    };
+  });
+  if (rt.tier !== 'l0' || rt.sbBf !== 'none' || rt.barOn || rt.barBf !== 'none') {
+    bad.push(`减少透明兜底：prefers-reduced-transparency: reduce 时应当实时切 l0 实底且关闭滤镜与折射，实际 ${JSON.stringify(rt)}`);
+  }
+  await close(rtO, 'extras reduced-transparency');
+
+  // HDR 屏回归守卫：默认不注入 609 尼特 .lg-hdr 顶部白斑贴片（防止 HDR 屏过曝亮斑与截图骤暗）
+  const hdrO = await open({ mode: 'full' });
+  const hdrCdp = await hdrO.ctx.newCDPSession(hdrO.page);
+  await hdrCdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'dynamic-range', value: 'high' }] });
+  await hdrO.page.waitForTimeout(300);
+  const hdrState = await hdrO.page.evaluate(() => ({
+    tier: document.documentElement.getAttribute('data-lg-tier'),
+    hdrImgs: document.querySelectorAll('img.lg-hdr').length,
+    tabRefract: document.querySelector('.demo-tabbar').hasAttribute('data-lg-refract-on')
+  }));
+  if (hdrState.tier !== 'l2' || hdrState.hdrImgs !== 0 || !hdrState.tabRefract) {
+    bad.push(`HDR 回归守卫：默认应保持 l2、零 .lg-hdr 过曝贴片且玻璃导航条开启物理折射，实际 ${JSON.stringify(hdrState)}`);
+  }
+  await close(hdrO, 'extras hdr-guard');
+
+  bad.forEach(b => failures.push('1.4/1.5 增强：' + b));
+  console.log(`  1.4/1.5 增强：品牌色、color-scheme、展开态、按下落回、凹槽、局部实色、「还在进行」、减少动态效果与无障碍实底兜底${bad.length ? `，${bad.length} 处不对` : '都对'}`);
 }
 
 async function modeCheck({ target, clip, thumb = false, refract = false, save = false }) {

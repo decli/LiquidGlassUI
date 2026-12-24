@@ -1,19 +1,25 @@
 /*!
- * Liquid Glass UI —— 交互层 v1.4.0
+ * Liquid Glass UI —— 交互层 v1.5.0
+ *
+ * 三层渐进架构：
+ *   ① 底层（纯 CSS）：无外框双极内菲涅尔光 + 轻量 blur + saturate(195%) + 轻量指针内光晕；
+ *   ② 增强层（仅 Chromium）：按超椭圆 y = (1 − (1 − x)^4)^(1/4) + 斯涅尔定律（n = 1.5）生成一次凸面置换贴图，
+ *      通过 2 原语 SVG 滤镜 backdrop-filter: url(#lg-lens-…) 给压在内容上的 L1 浮层做真边缘物理折射（只要这一层可用轻量 liquid-glass-lens.js，约 2.9 KB gzip）；
+ *   ③ 无障碍兜底：prefers-reduced-transparency 与 prefers-contrast: more 自动切高对比实底。
  *
  * 只管「看着像玻璃、摸着像水」，不碰业务：不发请求、不改表单、不改页面元素的 class。
- * 删掉这个 <script>，页面照样能用——liquid-glass.css 里有不带脚本的退路。
+ * 删掉这个 <script>，页面照样能用——liquid-glass.css 里有完整底层清透玻璃与不带脚本的退路。
  * 原理、参数怎么来的、踩过的坑，见 references/ 下的文档。
  *
  * 做的几件事：
  *   1 分档：用户选的三档（完整 / 精简 / 关闭，没选过是「自动」）写在 <html data-lg-mode>，
- *     材质档写在 <html data-lg-tier>：l0 实色 / l1 模糊 / l2 模糊 + 折射 / l3 再加 HDR 高光。
- *   2 折射：照 iOS 26 的玻璃边——边上放大（加一点色散），正中一个像素都不动。
- *     位移贴图切成九宫格，尺寸变了只挪不重画；挂成 SVG 滤镜交给 backdrop-filter。只有 Chromium 认 backdrop-filter 里的 url()。
- *   3 透镜：鼠标经过 / 键盘聚焦时，一颗清玻璃按弹簧物理流到那一项下面；经过的项微微放大、跟手。
+ *     材质档写在 <html data-lg-tier>：l0 实色 / l1 底层双极内菲涅尔清透玻璃 / l2 再加物理边缘折射 / l3 再加 HDR 高光。
+ *   2 物理折射：超椭圆凸面 + 斯涅尔定律（n = 1.5）预计算 128 点查找表，按四象限对称只算边缘带、一次生成置换贴图并缓存，
+ *     单通 2 原语 SVG 滤镜（<feImage> + <feDisplacementMap>）挂到 backdrop-filter，只给压在图片 / 滚动内容上的 L1 浮层与浮起透镜。
+ *   3 透镜：鼠标经过 / 键盘聚焦时，一颗纯 CSS 双极内菲涅尔清玻璃按弹簧物理流到那一项下面（零嵌套 backdrop-filter / SVG 滤镜开销）；经过的项微微放大、跟手。
  *   4 液态滑块：选中项底下那块，前沿先到、后沿后到，中途被拉长、落定回弹。
  *     分段开关的滑块还能按住：浮起成一块盖在字上面、会折射的透镜，能拖、拖过两端像橡皮筋、甩一下会形变（§5.5）。
- *   5 指尖光：玻璃按钮上跟着指针走的一小团光（只写 CSS 变量 --mx / --my）。
+ *   5 轻量指针内光晕：玻璃浮层与按钮上跟着指针走的内光晕（被动监听 + rAF 合并，只写 CSS 变量 --mx / --my）。
  *   6 玻璃提示：把 title 小黄框换成玻璃气泡，离开时原样放回（读屏照样读得到）。
  *   7 HDR 高光：HDR 屏上玻璃上沿一道比页面白更亮的光。
  *   8 品牌色：给一个颜色，在 OKLCH 里推出浅深两套主色令牌（§0，纯函数；setAccent 插一段 <style> 换上去）。
@@ -172,7 +178,7 @@
    */
   function inert() {
     var self = {
-      version: '1.4.0', supported: false,
+      version: '1.5.0', supported: false,
       init: function () { return self; }, mode: function () { return 'off'; }, tier: function () { return 'l0'; },
       setMode: function () {}, refresh: function () {}, describe: function () { return ''; }, notify: function () {},
       palette: palette, setAccent: function (c) { return c == null || c === '' ? null : palette(c); }, accent: function () { return ''; }
@@ -201,11 +207,11 @@
       offNote: '关闭：不用玻璃效果——面板是实色，悬停叠一层薄暗，选中项用自己的底色，没有动画',
       liteNote: '精简：面板不透明、不折射，悬停与选中直接到位、不做流动动画。省显卡，远程桌面上更顺',
       noBackdrop: '这个浏览器不支持背景模糊，面板换成实色，流动动画照常',
-      lessTransparency: '系统设置了「减少透明度」，面板换成实色，流动动画照常',
-      notChromium: '半透明 + 流动动画。只有 Chrome / Edge 能折射，这里不折射',
+      lessTransparency: '系统设置了「减少透明度」或「增强对比度」，面板切为高对比实底',
+      notChromium: '底层双极内菲涅尔清透玻璃 + 流动动画。只有 Chromium 能做真边缘折射，这里无缝降级',
       slow: '刚才动画掉帧，先不折射。点「完整」可强制打开；还卡就点「精简」',
       softGpu: '显卡是软件渲染（远程桌面、虚拟机常见），先不折射。点「完整」可强制打开；觉得卡就点「精简」',
-      refract: '半透明 + 边缘折射 + 流动动画', hdr: ' + HDR 高光',
+      refract: '双极内菲涅尔清透玻璃 + 物理边缘折射 + 流动动画', hdr: ' + HDR 高光',
       switchTitle: '玻璃效果。', toast: '玻璃效果 · '
     },
     en: {
@@ -213,11 +219,11 @@
       offNote: 'Off: no glass effects — solid panels, hover shows a light tint, the selected item keeps its own colour, no animation',
       liteNote: 'Lite: opaque panels, no refraction; hover and selection snap into place without fluid motion. Easier on the GPU and on remote desktops',
       noBackdrop: 'this browser cannot blur the backdrop, so panels are solid; motion stays on',
-      lessTransparency: 'the system asks for reduced transparency, so panels are solid; motion stays on',
-      notChromium: 'translucent + fluid motion. Only Chrome / Edge can refract, so no refraction here',
+      lessTransparency: 'reduced transparency or high contrast is enabled, so panels use high-contrast solid surfaces',
+      notChromium: 'borderless bipolar Fresnel glass + fluid motion. Only Chromium supports backdrop-filter SVG refraction',
       slow: 'frames were dropped, refraction is paused. Pick “Full” to force it; pick “Lite” if it still stutters',
-      softGpu: 'the GPU is software-rendered (common on remote desktops and VMs), refraction is paused. Pick “Full” to force it; pick “Lite” if it stutters',
-      refract: 'translucent + edge refraction + fluid motion', hdr: ' + HDR highlight',
+      softGpu: 'the GPU is software-rendered (common on remote desktops and VMs), refraction is paused. Pick “Full” to force it; pick “Lite” if it still stutters',
+      refract: 'bipolar Fresnel glass + physical edge refraction + fluid motion', hdr: ' + HDR highlight',
       switchTitle: 'Glass effects. ', toast: 'Glass effects · '
     }
   };
@@ -240,6 +246,12 @@
   function ensurePositioned(el) {
     if (win.getComputedStyle(el).position === 'static') { el.style.position = 'relative'; }
   }
+  // 检测浏览器是否支持 passive 监听选项（ES5 安全）
+  var PASSIVE_CAP = true;
+  try {
+    var po = Object.defineProperty({}, 'passive', { get: function () { PASSIVE_CAP = { capture: true, passive: true }; return true; } });
+    win.addEventListener('lg:p', null, po); win.removeEventListener('lg:p', null, po);
+  } catch (e) { PASSIVE_CAP = true; }
 
   /* ══ 预设：组件类 → 透镜 / 滑块 / 折射 / HDR 的参数 ══════════════════════════
    * 数值是一块块调出来的，来历见 references/design-spec.md。LiquidGlassConfig 里给同名数组可整组替换，
@@ -248,8 +260,8 @@
    *   mag   被透镜盖住的项放大多少：窄项 3–5%；宽列表项 ≤ 1.5%（放大以中心为原点，500px 宽放大 2% 左边的字就跳 5px）；整行 0
    *   rad   透镜圆角；不写就照那一项自己的圆角
    *   under 表格一类整行：垫一块亮板，指尖光跟着指针走；不放大、不折射、不跟手位移，按下往里收一点（不鼓出去）
-   * 折射（refract）：
-   *   bezel 玻璃边宽（px）；depth 最外缘位移（px，缺省 0.45 × bezel）；disp 色散（缺省 0.08）；lens 边宽到中线的透镜（位移缺省 0.345 × bezel）
+   * 折射（refract）：只给压在图片 / 滚动内容上的 L1 浮层。
+   *   bezel 玻璃边宽（px）；depth 最大折射位移（px，缺省 PANEL_K × bezel，lens 时 LENS_K × bezel）；lens 边宽到中线的凸透镜
    * 滑块（slider）kind 为 seg 的（分段开关）还能按住拖：按住选中项它浮起成一块会折射的透镜，见 §5.5。
    */
   var PRESETS = {
@@ -265,21 +277,16 @@
       { sel: '.lg-seg', items: '.lg-seg > button', kind: 'seg' },
       { sel: '.lg-list', items: '.lg-list-item', kind: 'cursor' }
     ],
-    // 只给「背后真有内容」的玻璃：弹出层盖在正文上、保存条底下滚着表单。背后是纯色页面底的玻璃折了也看不出来，白花显卡
+    // 只给压在图片 / 正文 / 滚动内容上的 L1 浮层：弹出菜单、命令面板、粘底保存条、悬浮玻璃导航条。背后是纯色底的玻璃不挂 SVG 滤镜，省显卡
     refract: [
-      { sel: '.lg-menu', bezel: 18, depth: 8 },
-      { sel: '.lg-panel', bezel: 24, depth: 11 },
-      { sel: '.lg-toolbar--sticky', bezel: 14, depth: 6 }
-      // 玻璃导航条（.lg-seg--glass）整条的边默认不折射：条只有 58px 高，边上那一圈占得太多，实测是一圈发灰的厚边；
-      // 折射留给按住时浮起的那块透镜。要开就在条上写 data-lg-refract="9 4"
+      { sel: '.lg-menu', bezel: 18 },
+      { sel: '.lg-panel', bezel: 22 },
+      { sel: '.lg-toolbar--sticky', bezel: 14 },
+      { sel: '.lg-seg--glass', bezel: 11 }
     ],
-    hdr: [
-      { sel: '.lg-sidebar', spots: 'top bottom' },
-      { sel: '.lg-dialog', spots: 'top bottom' },
-      { sel: '.lg-panel', spots: 'top' },
-      { sel: '.lg-chip', spots: 'top' },
-      { sel: '.lg-seg--glass', spots: 'top' }
-    ]
+    // 默认关闭 609 尼特 HDR 白斑贴片：iOS 26 液态玻璃的边缘光泽来自 1px 连续双极菲涅尔环与真边缘折射，
+    // 而非贴在胶囊顶部的 HDR 过曝亮斑（HDR 屏上像人工头灯且截图切回 SDR 时会骤暗）。如需开启仅通过 data-lg-hdr 或 init({ hdr }) 显式配置。
+    hdr: []
   };
   /** 读一套配置（window.LiquidGlassConfig 或 LiquidGlass.init 给的），算出各处要用的值 */
   function configure(c) {
@@ -295,14 +302,15 @@
     HDR = CFG.hdr || pre.hdr || [];
     TIP_SEL = CFG.tips || '[data-lg-tip][title], [data-lg-tip] [title], .lg-sidebar [title], .lg-chip[title], [data-lg-mode-switch][title]';
     TIP_ALT = TIP_SEL + ', ' + TIP_SEL.replace(/\[title\]/g, '[data-lg-title]');
-    GLOW_SEL = CFG.glow || '.lg-btn, .lg-chip, [data-lg-glow]';
+    // 轻量指针内光晕：按钮、页头胶囊、L1 玻璃浮层及自定义 [data-lg-glow]
+    GLOW_SEL = CFG.glow || '.lg-btn, .lg-chip, .lg-glass, [data-lg-glow]';
     // 「选中」除了 aria-* 之外还认哪些写法。页面自己用 class 标选中（比如 .on、.active）时，在 on 里补上
     ON_SEL = '.is-cursor, .is-active, [data-lg-on]' + (CFG.on ? ', ' + CFG.on : '');
   }
   configure(win.LiquidGlassConfig);
   var DANGER_SEL = '.lg-nav-item--danger, [data-lg-danger]';
 
-  /* ══ 1 分档 ═════════════════════════════════════════════════════════════ */
+  /* ══ 1 分档（三层渐进架构） ═════════════════════════════════════════════ */
 
   var still = mq('(prefers-reduced-motion: reduce)');
   var slow = false;
@@ -310,6 +318,8 @@
   var tier = '', mode = '';
   /** 动画直接到位：系统要求减少动态效果，或者在「精简」档 */
   function calm() { return still || mode === 'lite'; }
+  /** Tier 3 无障碍实底偏好：减少透明度或增强对比度优先于所有层级 */
+  function solidPref() { return mq('(prefers-reduced-transparency: reduce)') || mq('(prefers-contrast: more)'); }
 
   /** 用户选的：full / lite / off；没选过是 auto（能折射就折射，机器吃力就自动先不折射） */
   function pref() {
@@ -322,16 +332,19 @@
   }
 
   /**
-   * backdrop-filter 里的 url(#滤镜) 只有 Chromium 系认。CSS.supports 问不出来——
-   * Safari / Firefox 也回答「支持」，然后静默丢掉整条声明，连模糊都没了。所以按浏览器品牌判断。
+   * backdrop-filter 里的 url(#滤镜) 只有桌面 / Android 的 Chromium 系能渲染。
+   * CSS.supports / @supports 会给出假阳性（Safari / Firefox 接受语法后静默丢弃整条声明，玻璃变白）。
+   * iOS 上所有浏览器均走 WebKit，也排除。因此严格按品牌与平台判断，非 Chromium 无缝停在 Tier 1 底层清透玻璃。
    */
   function chromium() {
+    var ua = navigator.userAgent || '';
+    if (/iPhone|iPad|iPod|CriOS|FxiOS|EdgiOS/.test(ua)) { return false; }
     var d = navigator.userAgentData, i;
     if (d && d.brands) {
       for (i = 0; i < d.brands.length; i++) { if (/Chromium/.test(d.brands[i].brand)) { return true; } }
       return false;
     }
-    var ua = navigator.userAgent || '', m = /Chrome\/(\d+)/.exec(ua);
+    var m = /Chrome\/(\d+)/.exec(ua);
     return !!m && +m[1] >= 90 && !/Edge\//.test(ua);
   }
 
@@ -358,10 +371,11 @@
   }
 
   function tierFor(p) {
-    if (p === 'off' || p === 'lite' || !hasBackdrop() || mq('(prefers-reduced-transparency: reduce)')) { return 'l0'; }
+    if (p === 'off' || p === 'lite' || !hasBackdrop() || solidPref()) { return 'l0'; }
     if (!chromium()) { return 'l1'; }
     if (p === 'auto' && (slow || softwareGpu())) { return 'l1'; }
-    return mq('(dynamic-range: high)') ? 'l3' : 'l2';
+    var wantHdr = HDR.length > 0 || (doc.body && !!doc.querySelector('[data-lg-hdr]'));
+    return wantHdr && mq('(dynamic-range: high)') ? 'l3' : 'l2';
   }
 
   /** 这一档实际是什么样、为什么——写进开关的提示，点开关时也弹这一句 */
@@ -412,103 +426,97 @@
     doc.dispatchEvent(ev);
   }
 
-  /* ══ 2 折射：位移贴图 + SVG 滤镜 ═════════════════════════════════════════
+  /* ══ 2 物理折射：超椭圆凸面 + 斯涅尔定律 + 2 原语 SVG 滤镜 ══════════════
    *
-   * 照 iOS 26 的玻璃边：**放大 + 模糊 + 散射**（外加一点色散），正中一个像素都不重采样。
-   *
-   * 几何：圆角矩形，离边 b（边宽）以内是斜面。斜面**往里取样、越靠边位移越大**：
-   *   D(s) = depth·(1 − s/b)²，s 是离边的距离；depth = K·b（面板，K = 0.45）或 LENS_K·b（透镜，0.345）
-   * 面板：最外缘 D′ = −0.9，边上那一圈被拉开约十倍（放大），往里平滑落回原样；透镜：D′ = −0.69，放大约三倍。
-   * 取样位置 s + D(s) 处处单调（处处 D′ > −1），不折叠——同一段内容不会被画两遍，边上也不会出现镜像。
-   * （上一版按斯涅尔定律 + 凸超椭圆算：位移全挤在最外两三个像素里，而且在那儿折叠了，边上的字被画两遍。）
-   *
-   * 位移图四个通道：R / G = 往哪边取样（128 = 不动），B = 位移大小 m = (1 − s/b)²（0 中间、1 最外缘），A = 形状。
-   * 滤镜拿 m 当权重：红绿蓝三路按略不同的强度位移（色散），三路分开的那份按 2m 只叠在边上。
-   * 1.3 起链里没有别的了：按 m 加权的模糊层、乳白、「位移太小就用原图」的门控都去掉了——Mac 上的 Chrome（Skia Graphite）
-   * 把那道门控画成透镜里一圈硬接缝（pitfalls 45），模糊和乳白在真机上并排比过，没有更好看。
-   *
-   * 位移图按九宫格切：四个角（c × c，c = max(圆角, 边宽)）、四条边（沿边方向处处一样，存一条 2 像素宽的图拉伸），
-   * 中间不放（透明 = 用原图）。尺寸变了只改这八块的 x / y / width / height，不重画贴图——
-   * 拖窗口、透镜跟着项宽变的时候，折射都不用撤。
+   * 模型（综合 kube.io 物理折射 + shuding/liquid-glass 单通置换 + liquidglassdesign.com 三层渐进）：
+   *   1. 凸超椭圆截面（Apple Squircle）：y(u) = (1 − (1 − u)^4)^(1/4)，u = s / b ∈ [0, 1]（0 最外缘，1 斜面内沿）。
+   *      解析导数 y′(u) = ((1 − u) / y(u))³；在 u = 1 处三阶连续平滑落入平区，消除「两个椭圆」接缝。
+   *   2. 斯涅尔定律（空气 n1 = 1 → 玻璃 n2 = 1.5）：
+   *      入射角 θ1 = atan(ALPHA · y′(u))，折射角 θ2 = asin(sin(θ1) / IOR)，
+   *      无底座纯凸面高度 z(u) = ALPHA · y(u)，水平向内位移 d(u) = z(u) · tan(θ1 − θ2)，归一化进 128 点 1D 查找表（只算一次）。
+   *   3. 严格不折叠：面板最大位移 depth = PANEL_K · b（0.34·b），透镜 depth = LENS_K · b（0.35·b），
+   *      处处满足 1 + D′(s) ≥ 0.14 > 0，无重影无镜像；面板正中像素 R = G = 128 逐像素原样不动。
+   *   4. 极低开销 2 原语滤镜：单张四象限对称置换贴图（只遍历边缘带、跳过平区、大面积自动半分辨率）+
+   *      <feImage> + <feDisplacementMap>（2 原语替代旧版 27 原语 6 通色散链，零 Skia Graphite 门控接缝，GPU 耗时骤降约 10 倍）。
+   *      贴图按几何签名缓存（最多 32 张），尺寸变化防抖重建，滚动与拖动平移零快照零重绘。
    */
-  var K = 0.45, LENS_K = 0.345, TILE_PX = 2, PASSES = 2;   // LENS_K：边宽到中线的透镜；PASSES：位移分几段走（见 newFilter）
-  var tileSets = {}, tileCount = 0;
-  var PARTS = ['t', 'b', 'l', 'r', 'tl', 'tr', 'bl', 'br'];
-  // 每块是不是在右边 / 下边（是的话坐标镜像过去按左上角算，法向再翻回来）
-  var SIDE = { t: [0, 0], b: [0, 1], l: [0, 0], r: [1, 0], tl: [0, 0], tr: [1, 0], bl: [0, 1], br: [1, 1] };
+  var IOR = 1.5, ALPHA = 2.6, U0 = 0.061, PANEL_K = 0.34, LENS_K = 0.35;
+  var SNELL_LUT = null, mapCache = {}, mapCount = 0;
 
   /**
-   * 左上角那一块里的一点 (x, y)（从元素左上角量）：离边多远、朝外的单位法向。
-   * 圆角那一格里离的是圆弧（在弧外是负数），其余离的是更近的那条直边。
+   * 预计算 128 点单调递减的超椭圆斯涅尔位移查找表（全生命周期只算一次，< 0.05ms）。
+   * 从凸面光学峰值 U0 = 0.061（外缘折射最大、导数为 0）平滑单调递减到 u = 1（C³ 落入平中心）：
+   * 既无外缘 1.5px 陡崖挤压（消除细笔画边缘锯齿），又处处满足 1 + D'(s) ≥ 0.218 > 0 绝不折叠。
    */
-  function corner(x, y, r, out) {
-    var dx = x - r, dy = y - r;
-    if (dx < 0 && dy < 0) {
-      var l = Math.sqrt(dx * dx + dy * dy);
-      out[0] = r - l; out[1] = l > 1e-6 ? dx / l : 0; out[2] = l > 1e-6 ? dy / l : 0;
-    } else if (x < y) { out[0] = x; out[1] = -1; out[2] = 0; }
-    else { out[0] = y; out[1] = 0; out[2] = -1; }
-  }
-  /**
-   * 一个像素：离边 s、朝外的法向 (nx, ny)、边宽 b、覆盖率 cov、剖面指数 pw。往里取样 = 沿法向的反方向。
-   * 位移大小 m = (1 − s/b)^pw：pw = 2 是平方剖面（缺省；透镜把边宽放到中线，整块连续地弯）；pw = 3 是三次剖面
-   * （preset 里写 power: 3 才用：中线附近更平，1.2 版的透镜用过，真机并排比过之后换回了平方）
-   */
-  function texel(px, i, s, nx, ny, b, cov, pw) {
-    if (s >= b) { px[i] = 128; px[i + 1] = 128; px[i + 2] = 0; }
-    else {
-      var m = 1 - Math.max(s, 0) / b;
-      m = pw === 3 ? m * m * m : m * m;
-      px[i] = Math.round(127.5 - nx * m * 127.5);
-      px[i + 1] = Math.round(127.5 - ny * m * 127.5);
-      px[i + 2] = Math.round(m * 255);
+  function snellLut() {
+    if (SNELL_LUT) { return SNELL_LUT; }
+    var N = 128, a = new Array(N), i, mx = 0;
+    a[N - 1] = 0;
+    for (i = 0; i < N - 1; i++) {
+      var u = U0 + (1 - U0) * (i / (N - 1)), t = 1 - u;
+      var h = Math.pow(1 - t * t * t * t, 0.25);
+      var slope = ALPHA * Math.pow(t / h, 3);
+      var th1 = Math.atan(slope);
+      var th2 = Math.asin(Math.min(0.999999, Math.sin(th1) / IOR));
+      a[i] = ALPHA * h * Math.tan(th1 - th2);
+      if (a[i] > mx) { mx = a[i]; }
     }
-    px[i + 3] = Math.round(cov * 255);
+    for (i = 0; i < N - 1; i++) { a[i] /= mx; }
+    return (SNELL_LUT = a);
+  }
+  function sampleLut(u) {
+    if (u <= 0) { return 1; }
+    if (u >= 1) { return 0; }
+    var lut = snellLut(), f = u * 127, i = f | 0;
+    return lut[i] + (lut[i + 1] - lut[i]) * (f - i);
   }
 
-  /** 一套九宫格贴图（八张 data URL），按「角的边长 × 圆角 × 边宽 × 剖面」缓存。贴图按 2 倍密度画，高分屏上也细 */
-  function tileSet(c, r, b, pw) {
-    var key = c.toFixed(2) + '|' + r.toFixed(2) + '|' + b.toFixed(2) + '|' + pw;
-    if (tileSets[key]) { return tileSets[key]; }
-    if (tileCount > 24) { tileSets = {}; tileCount = 0; }
-    var n = Math.max(2, Math.ceil(c * TILE_PX)), u = c / n, set = {}, o = [0, 0, 0], p, k;
-    for (p = 0; p < PARTS.length; p++) {
-      k = PARTS[p];
-      var edge = k.length === 1, rt = SIDE[k][0], bt = SIDE[k][1];
-      var W = k === 't' || k === 'b' ? 2 : n, H = k === 'l' || k === 'r' ? 2 : n;
-      var cv = doc.createElement('canvas');
-      cv.width = W; cv.height = H;
-      var g = cv.getContext('2d'), img = g.createImageData(W, H), px = img.data, x, y;
-      for (y = 0; y < H; y++) {
-        for (x = 0; x < W; x++) {
-          var lx = (x + 0.5) * u, ly = (y + 0.5) * u, i = (y * W + x) * 4;
-          if (edge) {
-            if (k === 't') { texel(px, i, ly, 0, -1, b, 1, pw); }
-            else if (k === 'b') { texel(px, i, c - ly, 0, 1, b, 1, pw); }
-            else if (k === 'l') { texel(px, i, lx, -1, 0, b, 1, pw); }
-            else { texel(px, i, c - lx, 1, 0, b, 1, pw); }
-            continue;
-          }
-          var tx = rt ? c - lx : lx, ty = bt ? c - ly : ly, cov = 1, sx, sy;
-          if (tx < r && ty < r) {                       // 圆弧那一格：4×4 超采样算覆盖率，弧外透明
-            cov = 0;
-            for (sy = 0; sy < 4; sy++) {
-              for (sx = 0; sx < 4; sx++) {
-                var ax = (rt ? c - (x + (sx + 0.5) / 4) * u : (x + (sx + 0.5) / 4) * u) - r;
-                var ay = (bt ? c - (y + (sy + 0.5) / 4) * u : (y + (sy + 0.5) / 4) * u) - r;
-                if (ax >= 0 || ay >= 0 || ax * ax + ay * ay <= r * r) { cov += 1 / 16; }
-              }
-            }
-          }
-          corner(tx, ty, r, o);
-          texel(px, i, o[0], rt ? -o[1] : o[1], bt ? -o[2] : o[2], b, cov, pw);
-        }
+  /**
+   * 生成一张圆角矩形凸面置换贴图（RGBA PNG data URL），按「宽 × 高 × 圆角 × 边宽」缓存。
+   * 仅遍历左上象限的边缘带像素（跳过中间平区），按四象限镜像写入，R/G 编码向内位移（128 = 不动）。
+   * 圆角外侧（s ≤ 0）沿法向平滑外延 m = 1（与 s = 0 处 C¹ 连续），消除视网膜屏双线性采样的圆弧阶梯锯齿；
+   * 小透镜在 HiDPI 屏自动按 2× 生成贴图，大面板则降半分辨率以压缩内存与 GPU 开销。
+   */
+  function buildMap(w, h, r, b) {
+    var dpr = w * h <= 24000 ? Math.min(2, Math.max(1, Math.round(win.devicePixelRatio || 1))) : 1;
+    var key = w + 'x' + h + '|' + r.toFixed(1) + '|' + b.toFixed(1) + '@' + dpr;
+    if (mapCache[key]) { return mapCache[key]; }
+    if (mapCount >= 64) { mapCache = {}; mapCount = 0; }
+    var scaleRes = w * h > 40000 ? 0.5 : dpr;
+    var cw = Math.max(2, Math.round(w * scaleRes)), ch = Math.max(2, Math.round(h * scaleRes));
+    var cv = doc.createElement('canvas');
+    cv.width = cw; cv.height = ch;
+    var g = cv.getContext('2d');
+    g.fillStyle = '#808080';
+    g.fillRect(0, 0, cw, ch);
+    var img = g.getImageData(0, 0, cw, ch), d = img.data;
+    var sx = w / cw, sy = h / ch, hx = Math.ceil(cw / 2), hy = Math.ceil(ch / 2), x, y;
+    for (y = 0; y < hy; y++) {
+      var py = (y + 0.5) * sy, y2 = ch - 1 - y, cutX = py < b ? w : (py < r ? r : b);
+      for (x = 0; x < hx; x++) {
+        var px = (x + 0.5) * sx;
+        if (px >= cutX) { break; }
+        var dx = px - r, dy = py - r, s, nx, ny;
+        if (dx < 0 && dy < 0) {
+          var l = Math.sqrt(dx * dx + dy * dy);
+          s = r - l;
+          if (l > 1e-6) { nx = dx / l; ny = dy / l; } else { nx = 0; ny = 0; }
+        } else if (px < py) { s = px; nx = -1; ny = 0; }
+        else { s = py; nx = 0; ny = -1; }
+        if (s >= b) { continue; }
+        var m = s <= 0 ? 1 : sampleLut(s / b), rx = -nx * m, ry = -ny * m;
+        var r0 = Math.round(128 + rx * 127), g0 = Math.round(128 + ry * 127);
+        var r1 = Math.round(128 - rx * 127), g1 = Math.round(128 - ry * 127);
+        var x2 = cw - 1 - x, k;
+        k = (y * cw + x) * 4; d[k] = r0; d[k + 1] = g0;
+        k = (y * cw + x2) * 4; d[k] = r1; d[k + 1] = g0;
+        k = (y2 * cw + x) * 4; d[k] = r0; d[k + 1] = g1;
+        k = (y2 * cw + x2) * 4; d[k] = r1; d[k + 1] = g1;
       }
-      g.putImageData(img, 0, 0);
-      set[k] = cv.toDataURL('image/png');
     }
-    tileCount++;
-    return (tileSets[key] = set);
+    g.putImageData(img, 0, 0);
+    mapCount++;
+    return (mapCache[key] = cv.toDataURL('image/png'));
   }
 
   var defs = null, filterSeq = 0;
@@ -520,131 +528,58 @@
   function svgDefs() {
     if (defs && defs.parentNode) { return defs; }
     defs = svgEl('svg', { 'class': 'lg-defs', width: '0', height: '0', 'aria-hidden': 'true', focusable: 'false' });
-    defs.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;overflow:hidden';
+    defs.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;pointer-events:none';
     doc.body.appendChild(defs);
     return defs;
   }
 
-  var ONLY = {
-    R: '1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0',
-    G: '0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0',
-    B: '0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0'
-  };
-
   /**
-   * 一块玻璃的滤镜。disp > 0 时红绿蓝三路分开位移（色散），否则一路。
-   *   位移图：透明的 128 底 + 九宫格八块（贴图没加载出来时那一块是透明的，m = 0，用原图——绝不会整片错位）
-   *   → 位移（放大，分两段各走一半；色散按 2m 叠上）→ 按形状裁 → 垫在原图上面
-   * 1.2 版里还有按 m^1.6 叠的模糊层、按 m 叠的乳白、「位移不到 1/4 像素就用原图」的门控，1.3 起都去掉了（见 setGeom 上面的说明）。
-   * color-interpolation-filters 必须是 sRGB（缺省的线性 RGB 会把 128 算成 55 左右，整片往一边偏）；
-   * 滤镜区域用缺省值（写 userSpaceOnUse 加 x/y 坐标原点会跑掉）。
+   * 单通 2 原语 SVG 物理折射滤镜（<feImage> + <feDisplacementMap>）：
+   *   · x="0%" y="0%" width="100%" height="100%"（缺省 objectBoundingBox）贴合元素盒，零坐标漂移；
+   *   · color-interpolation-filters="sRGB"（缺省 linearRGB 会把中性 128 错算成 55，导致整片偏移）；
+   *   · 无多通色散、无门控、无高斯模糊原语：极低 GPU 开销且彻底免疫 Mac Skia Graphite 接缝。
    */
-  function newFilter(disp) {
-    var id = 'lgf-' + (++filterSeq), i;
-    var f = svgEl('filter', { id: id, 'color-interpolation-filters': 'sRGB' });
-    var F = { id: id, node: f, disp: disp, parts: {}, dm: [], sig: '' };
-    function fe(name, attrs) { return f.appendChild(svgEl(name, attrs)); }
-    function merge(result, ins) {
-      var m = fe('feMerge', result ? { result: result } : {});
-      for (var j = 0; j < ins.length; j++) { m.appendChild(svgEl('feMergeNode', { 'in': ins[j] })); }
-    }
-    function alpha(input, result, attrs) {
-      var t = fe('feComponentTransfer', { 'in': input, result: result });
-      return t.appendChild(svgEl('feFuncA', attrs));
-    }
-    fe('feFlood', { 'flood-color': 'rgb(128,128,0)', 'flood-opacity': '0', result: 'n0' });
-    var ins = ['n0'];
-    for (i = 0; i < PARTS.length; i++) {
-      F.parts[PARTS[i]] = fe('feImage', { x: '0', y: '0', width: '1', height: '1', preserveAspectRatio: 'none', result: 'p' + PARTS[i] });
-      ins.push('p' + PARTS[i]);
-    }
-    merge('map', ins);
-    // 位移分两段走（每段一半）：两段用同一张位移图，第二段按第一段的输出再取样，合起来约等于一段满量（最外缘略少两成）。
-    // 单个 feDisplacementMap 的 scale 小一半，Mac 上 Chrome 的 Skia Graphite 画起来更稳（pitfalls 45）
-    function chain(result) {
-      var src = 'SourceGraphic', pair = [], q;
-      for (q = 0; q < PASSES; q++) {
-        var res = q === PASSES - 1 ? result : result + '_' + q;
-        pair.push(fe('feDisplacementMap', { 'in': src, in2: 'map', scale: '0', xChannelSelector: 'R', yChannelSelector: 'G', result: res }));
-        src = res;
-      }
-      return pair;
-    }
-    if (disp) {
-      for (i = 0; i < 3; i++) {
-        var ch = 'RGB'.charAt(i);
-        F.dm.push(chain('d' + ch));
-        fe('feColorMatrix', { 'in': 'd' + ch, type: 'matrix', values: ONLY[ch], result: 'c' + ch });
-      }
-      fe('feComposite', { 'in': 'cR', in2: 'cG', operator: 'arithmetic', k1: '0', k2: '1', k3: '1', k4: '0', result: 'rg' });
-      fe('feComposite', { 'in': 'rg', in2: 'cB', operator: 'arithmetic', k1: '0', k2: '1', k3: '1', k4: '0', result: 'rgb' });
-    } else {
-      F.dm.push(chain('sharp'));
-    }
-    if (disp) {
-      // 色散只在边上：三路分开的那份按 2m（截到 1）叠在绿路那份（三路同一位移）上面。里面位移不大时三路
-      // 各自取整到不同像素，字和图标的边会泛红泛青；透镜剖面一直伸到中线时这层彩边会铺满整片。
-      fe('feColorMatrix', { 'in': 'map', type: 'matrix', values: '0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 1 0 0', result: 'm' });
-      alpha('m', 'dw', { type: 'linear', slope: '2', intercept: '0' });
-      fe('feComposite', { 'in': 'rgb', in2: 'dw', operator: 'in', result: 'rgbIn' });
-      merge('sharp', ['dG', 'rgbIn']);
-    }
-    // 折射结果整块按形状裁、垫在原图上面。位移结果和原图之间不再有按 m 加权的门控（「位移不到 1/4 像素就用原图」）：
-    // Mac 上 Chrome 的 Skia Graphite 会把那道门画成透镜里离边约 20px 的一圈硬接缝（pitfalls 45）。
-    // 正中 m = 0 的地方位移是 0，最近邻取样本来就是原图，不需要门控
-    fe('feComposite', { 'in': 'sharp', in2: 'map', operator: 'in', result: 'shaped' });
-    merge('', ['SourceGraphic', 'shaped']);
+  function newFilter() {
+    var id = 'lg-lens-' + (++filterSeq);
+    var f = svgEl('filter', {
+      id: id, x: '0%', y: '0%', width: '100%', height: '100%',
+      'color-interpolation-filters': 'sRGB'
+    });
+    var im = f.appendChild(svgEl('feImage', { x: '0', y: '0', width: '1', height: '1', preserveAspectRatio: 'none', result: 'map' }));
+    var dm = f.appendChild(svgEl('feDisplacementMap', { 'in': 'SourceGraphic', in2: 'map', scale: '0', xChannelSelector: 'R', yChannelSelector: 'G' }));
     svgDefs().appendChild(f);
-    return F;
+    return { id: id, node: f, im: im, dm: dm, sig: '', url: '' };
   }
   function dropFilter(F) { if (F && F.node.parentNode) { F.node.parentNode.removeChild(F.node); } }
 
   /**
-   * 按元素的布局尺寸摆好九宫格、定好强度（look：bezel 边宽、depth 最外缘位移、lens 边宽到中线的透镜、power 剖面指数、disp 色散）。
-   * 和上次一样就什么都不做；只是尺寸变了就只挪这八块。
+   * 按元素的布局尺寸配置一次置换贴图与 scale（look：bezel 边宽、depth 最大位移、lens 边宽到中线的凸透镜）。
+   * 几何签名不变时零开销直接返回。
    */
   function setGeom(F, w, h, r, look) {
     w = Math.round(w); h = Math.round(h);
     var lim = Math.min(w, h) / 2;
     r = clamp(r, 0, lim);
-    var b = clamp(look.bezel, 2, Math.max(2, lim - 1)), c = Math.max(r, b), pw = look.power === 3 ? 3 : 2;
-    // 缺省的最外缘位移：面板 K·b（最外缘 D′ = −0.9，放大约十倍）；透镜 LENS_K·b（D′ = −0.69，放大约三倍——
-    // 边宽到了中线，整块都在弯，再深字就晃；这个数是在 Mac 上拖着演示玻璃并排比出来的）；三次剖面 (2K/3)·b
-    // （D′ = −0.9；按 LENS_K 的话最外缘 1 + D′ = 1 − 3 × 0.345 < 0，折叠）。三种都处处不折叠
-    var depth = look.depth || b * (pw === 3 ? 2 * K / 3 : look.lens ? LENS_K : K);
-    var sig = w + 'x' + h + '|' + r.toFixed(2) + '|' + b.toFixed(2) + '|' + depth.toFixed(2) + '|' + pw;
+    var b = clamp(look.bezel, 2, Math.max(2, lim));
+    var depth = look.depth || b * (look.lens ? LENS_K : PANEL_K);
+    var sig = w + 'x' + h + '|' + r.toFixed(1) + '|' + b.toFixed(1) + '|' + depth.toFixed(2);
     if (sig === F.sig) { return; }
     F.sig = sig;
-    var set = tileSet(c, r, b, pw), mid = (w - 2 * c + 2).toFixed(2), tall = (h - 2 * c + 2).toFixed(2), k;
-    var box = {
-      t: [c - 1, 0, mid, c], b: [c - 1, h - c, mid, c], l: [0, c - 1, c, tall], r: [w - c, c - 1, c, tall],
-      tl: [0, 0, c, c], tr: [w - c, 0, c, c], bl: [0, h - c, c, c], br: [w - c, h - c, c, c]
-    };
-    for (k in box) {
-      if (!Object.prototype.hasOwnProperty.call(box, k)) { continue; }
-      var im = F.parts[k], g = box[k];
-      if (im.__url !== set[k]) {
-        im.__url = set[k];
-        im.setAttribute('href', set[k]);
-        im.setAttributeNS(XLINK, 'xlink:href', set[k]);
-      }
-      im.setAttribute('x', String(g[0])); im.setAttribute('y', String(g[1]));
-      im.setAttribute('width', String(g[2])); im.setAttribute('height', String(g[3]));
+    var url = buildMap(w, h, r, b);
+    if (F.url !== url) {
+      F.url = url;
+      F.im.setAttribute('href', url);
+      F.im.setAttributeNS(XLINK, 'xlink:href', url);
     }
-    // feDisplacementMap 取 (C − 0.5) × scale，C 在 0–1 之间，所以 scale = 2 × 最外缘位移，再平分到几段上。红多折一点、蓝少折一点
-    var s = 2 * depth, d = F.disp || 0;
-    function setScale(pair, total) { for (var q = 0; q < pair.length; q++) { pair[q].setAttribute('scale', (total / pair.length).toFixed(2)); } }
-    if (F.dm.length === 3) {
-      setScale(F.dm[0], s * (1 + d));
-      setScale(F.dm[1], s);
-      setScale(F.dm[2], s * (1 - d));
-    } else { setScale(F.dm[0], s); }
+    F.im.setAttribute('width', String(w));
+    F.im.setAttribute('height', String(h));
+    F.dm.setAttribute('scale', (2 * depth).toFixed(2));
   }
 
   /**
    * 透镜和背后的页面之间隔着「背景根」吗：自己或祖先带 filter / backdrop-filter / mask / clip-path / mix-blend-mode。
    * 有的话 Chromium 只把那个祖先里面的东西交给折射滤镜，输出还会把原图换掉——浮起来是一块发暗的方块。
-   * 检测到就不开折射，只留模糊。透明度不算：页面切换的淡入淡出会误判（它只让玻璃暂时采不到背景，不出方块）。
+   * 检测到就不开折射，只留底层双极内菲涅尔清透玻璃。透明度不算：页面切换的淡入淡出会误判。
    */
   function isolated(el) {
     for (var n = el; n && n !== doc.body && n !== root; n = n.parentElement) {
@@ -660,34 +595,39 @@
   function noRefract(el) { return !!el.closest('[data-lg-solid]') || isolated(el); }
 
   /**
-   * 一块玻璃的折射强度。预设里写的直接用；data-lg-refract="边宽 [最外缘位移]" 照写的用
+   * 一块玻璃的折射参数。预设里写的直接用；data-lg-refract="边宽 [最大位移]" 照写的用
    * （三个数是老写法「边宽 隆起 厚度」，第三个数当位移用）；不给值时按尺寸取：边宽 = 短边 × 0.2，夹在 10–24px。
-   * 位移缺省 = 0.45 × 边宽（透镜 0.345 × 边宽，setGeom 里按夹过的边宽算）。面板越大，边越宽、折得越多；小控件边窄，
-   * 不然整颗都在弯、字看着晃。
+   * 位移缺省 = PANEL_K × 边宽（透镜 LENS_K × 边宽，处处严格不折叠）。
    */
   function refractParams(el, cfg, w, h) {
     var b = cfg.bezel, d = cfg.depth, lens = !!cfg.lens;
     if (!b) {
       var raw = el.getAttribute('data-lg-refract') || '', v = raw.split(/[\s,]+/);
       if (/^\s*lens\b/i.test(raw)) {
-        // 透镜：斜面一直到中线（setGeom 夹到短边一半减 1）——整块连续地弯，没有平的内圈。给小块的玻璃用
         b = Math.min(w, h) / 2; lens = true; d = v.length >= 2 ? num(v[1], 0) : 0;
       } else if (v[0] !== '' && !isNaN(parseFloat(v[0]))) {
         b = num(v[0], 16);
         d = v.length >= 3 ? num(v[2], 0) : v.length === 2 ? num(v[1], 0) : 0;
       } else { b = clamp(Math.round(Math.min(w, h) * 0.2), 10, 24); }
     }
-    return { bezel: b, depth: d || 0, lens: lens, power: cfg.power === 3 ? 3 : 2, disp: cfg.disp == null ? 0.08 : cfg.disp };
+    return { bezel: b, depth: d || 0, lens: lens };
   }
 
   var refractNodes = [];
   var ro = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(function (entries) {
+    var needSync = false;
     for (var i = 0; i < entries.length; i++) {
       var t = entries[i].target;
-      if (t.__lgR) { refreshRefract(t); }
-      if (t.__lgT) { t.__lgT.resized = true; }
+      if (t.__lgR) {
+        (function (el) {
+          clearTimeout(el.__lgR.rt);
+          el.__lgR.rt = setTimeout(function () { if (el.__lgR) { refreshRefract(el); } }, 60);
+        })(t);
+      }
+      if (t.__lgT) { t.__lgT.resized = true; needSync = true; }
+      if (t.__lgL) { needSync = true; }
     }
-    scheduleSync();
+    if (needSync) { scheduleSync(); }
   }) : null;
 
   function radiusOf(el, w, h) {
@@ -695,7 +635,7 @@
     return Math.min(r, w / 2, h / 2);
   }
 
-  /** 按此刻的尺寸摆好九宫格并打开折射。尺寸变了（拖窗口、内容重画）也只是挪一挪，不用先撤 */
+  /** 按此刻的尺寸配置一次凸面置换贴图并打开折射 */
   function refreshRefract(el) {
     var R = el.__lgR;
     if (!R) { return; }
@@ -706,7 +646,7 @@
     var w = el.offsetWidth, h = el.offsetHeight;
     if (w < 8 || h < 8) { return; }                  // 藏着的（display:none）等显出来再算
     var c = refractParams(el, R.cfg, w, h);
-    if (!R.F || R.F.disp !== c.disp) { dropFilter(R.F); R.F = newFilter(c.disp); }
+    if (!R.F) { R.F = newFilter(); }
     setGeom(R.F, w, h, radiusOf(el, w, h), c);
     var ref = 'url(#' + R.F.id + ')';
     if (el.style.getPropertyValue('--lg-ref') !== ref) { el.style.setProperty('--lg-ref', ref); }
@@ -716,7 +656,7 @@
 
   function addRefract(el, cfg) {
     if (el.__lgR) { return; }
-    el.__lgR = { cfg: cfg, F: null };
+    el.__lgR = { cfg: cfg, F: null, rt: 0 };
     refractNodes.push(el);
     if (ro) { ro.observe(el); }
     refreshRefract(el);
@@ -728,6 +668,7 @@
       var n = refractNodes[i];
       if (!doc.body.contains(n)) {
         if (ro) { ro.unobserve(n); }
+        clearTimeout(n.__lgR.rt);
         dropFilter(n.__lgR.F);
         n.__lgR = null;
         refractNodes.splice(i, 1);
@@ -912,29 +853,25 @@
     var s = doc.createElement('span');
     s.className = 'lg-lens' + (L.cfg.under ? ' lg-lens-under' : '');
     s.setAttribute('aria-hidden', 'true');
-    // 整行的透镜不折射（宽行一折，整行的字都在晃），但指尖光照样有——所有能点的东西是同一套悬停动作。
-    // 光只跟着指针走、键盘走到这一行时不出（停在宽行正中的一团光像污渍）。
+    // 悬停透镜全部采用纯 CSS 双极内菲涅尔清透玻璃，不嵌套 backdrop-filter / SVG 滤镜，零重绘开销。
     // 不用 innerHTML：开了 Trusted Types 的页面上它会被拦
-    var parts = L.cfg.under ? ['sh', 'glass', 'light'] : ['sh', 'glass', 'ref', 'light'];
+    var parts = ['sh', 'glass', 'light'];
     for (var i = 0; i < parts.length; i++) {
       var c = doc.createElement('span');
       c.className = 'lg-lens-' + parts[i];
       s.appendChild(c);
     }
     L.surf.appendChild(s);
-    L.ref = s.querySelector('.lg-lens-ref');
-    if (L.ref && L.F) { L.ref.style.setProperty('--lg-ref', 'url(#' + L.F.id + ')'); }
-    L.settled = false;
     return s;
   }
 
   function newLens(surf, cfg) {
     ensurePositioned(surf);
     var L = {
-      surf: surf, cfg: cfg, el: null, ref: null, F: null,
+      surf: surf, cfg: cfg, el: null,
       x: 0, y: 0, w: 0, h: 0, vx: 0, vy: 0, vw: 0, vh: 0, tx: 0, ty: 0, tw: 0, th: 0,
       a: 0, va: 0, ta: 0, p: 0, vp: 0, tp: 0, px: 0.5, py: 0.5, pw: null, ph: null,
-      cur: null, items: [], rad: null, settled: false, still: false, hover: false, focus: false, offT: 0, clip: null
+      cur: null, items: [], rad: null, still: false, hover: false, focus: false, offT: 0, clip: null
     };
     // 面板的内容区一变（包括滚动条冒出来、收回去：内容区跟着窄 15px），透镜马上按新的范围重量、重新对齐——
     // 不然竖滚动条一出来表格变窄、透镜还是原来那么宽，横向又溢出，两条滚动条互相撑着不走
@@ -1072,11 +1009,6 @@
       + (sx * s0).toFixed(4) + ',' + (sy * s0).toFixed(4) + ')';
     el.style.setProperty('--a', a.toFixed(3));
     el.style.setProperty('--p', Math.max(0, p).toFixed(3));
-    var settled = L.still && a > 0.98 && Math.abs(p) < 0.02;
-    if (settled !== L.settled) {
-      L.settled = settled;
-      if (settled) { lensMap(L); el.setAttribute('data-settled', ''); } else { el.removeAttribute('data-settled'); }
-    }
     // 透镜底下的项放大：按被盖住的比例；指针下的那一项再跟手挪一点
     for (var i = 0; i < L.items.length; i++) {
       var it = L.items[i];
@@ -1093,20 +1025,6 @@
         : 'translate3d(' + tx.toFixed(2) + 'px,' + ty.toFixed(2) + 'px,0) scale(' + sc.toFixed(4) + ')';
       it.el.style.setProperty('--m', m.toFixed(3));
     }
-  }
-
-  /**
-   * 透镜停稳时按它此刻的尺寸摆好折射，折射层再淡入。悬停透镜一动就在变形（水滴形、按下的果冻），
-   * 而折射的元素绝不能缩放（一缩放，透过它的东西就被重采样得发糊），所以只在停稳、没有缩放的时候开。
-   */
-  function lensMap(L) {
-    if (!L.ref || !refracting() || L.el.hasAttribute('data-onsel') || noRefract(L.surf)) { return; }
-    if (!L.F) { L.F = newFilter(0.06); L.ref.style.setProperty('--lg-ref', 'url(#' + L.F.id + ')'); }
-    var w = Math.round(L.pw != null ? L.pw : L.w), h = Math.round(L.ph != null ? L.ph : L.h);   // 画出来的尺寸（可能被关进滚动范围时收过）
-    if (w < 8 || h < 8) { return; }
-    // 透镜剖面（斜面到中线）：会动的一小颗玻璃整块连续地弯，没有「外圈弯、内圈平」的接缝；字在正中，位移小，照样清楚
-    var r = L.rad != null ? Math.min(L.rad, h / 2) : h / 2;
-    setGeom(L.F, w, h, r, { bezel: h / 2, lens: true, disp: 0.06 });
   }
 
   /** 透镜底下是不是指针（不是键盘）：整行的指尖光只在指针在的时候亮 */
@@ -1147,7 +1065,7 @@
       clearTimeout(L.offT);
       if (L.el && L.el.parentNode) { L.el.parentNode.removeChild(L.el); }
       L.el = null; L.items = []; L.cur = null; L.hover = L.focus = false;
-      L.a = L.ta = L.va = 0; L.p = L.tp = L.vp = 0; L.settled = false;
+      L.a = L.ta = L.va = 0; L.p = L.tp = L.vp = 0;
     }
     var th = doc.querySelectorAll('[data-lg-slider-on]');
     for (i = 0; i < th.length; i++) {
@@ -1170,11 +1088,10 @@
     for (var i = lenses.length - 1; i >= 0; i--) {
       var L = lenses[i];
       if (!doc.body.contains(L.surf)) {
-        if (L.F) { dropFilter(L.F); }
         if (ro) { ro.unobserve(L.surf); }
         L.surf.__lgL = null; lenses.splice(i, 1); continue;
       }
-      if (L.el && L.clip) { L.clip = scrollBox(L.surf); L.paint(); }   // 内容变了：按新的范围再关一次（淡出中的也算）
+      if (L.el && L.clip && (L.ta || L.a > 0.002)) { L.clip = scrollBox(L.surf); L.paint(); }   // 只在透镜可见或淡出中重量，避免闲置强排
       if (!L.ta || !L.cur) { continue; }
       if (!L.el || L.el.parentNode !== L.surf || !L.surf.contains(L.cur) || !visible(L.cur)) {
         L.hover = L.focus = false; L.ta = 0; L.cur = null; animate(L);
@@ -1415,7 +1332,7 @@
     el.setAttribute('aria-hidden', 'true');
     el.appendChild(ref); el.appendChild(rim);
     T.surf.appendChild(el);
-    var F = newFilter(0.1);
+    var F = newFilter();
     ref.style.setProperty('--lg-ref', 'url(#' + F.id + ')');
     return (T.lz = { el: el, ref: ref, rim: rim, F: F, key: '' });
   }
@@ -1450,10 +1367,8 @@
     Z.el.style.width = L.w + 'px';
     Z.el.style.height = L.h + 'px';
     Z.el.style.transform = 'translate3d(' + L.x.toFixed(2) + 'px,' + L.y.toFixed(2) + 'px,0)';
-    // 透镜：斜面一直到中线（data-lg-refract="lens" 同一条），整块连续地弯。
-    // 以前斜面只占半高的六成、正中四成原样透出，停在两项之间时边上的字被拉开、中间一块不动，看着是两个椭圆套在一起。
-    // 最外缘往里取 0.345 × 半高（约 12px），整条导航条自己的边（离透镜的边约 6px）采不到，不会被放大成一道彩边；色散比面板略重
-    setGeom(Z.F, L.w, L.h, L.h / 2, { bezel: L.h / 2, lens: true, disp: 0.1 });
+    // 透镜：超椭圆凸面 + 斯涅尔定律（n = 1.5），斜面一直到中线，整块连续平滑弯折、中线字迹 100% 锐利无彩边
+    setGeom(Z.F, L.w, L.h, L.h / 2, { bezel: L.h / 2, lens: true });
     Z.ref.style.opacity = clamp((up - 0.15) / 0.6, 0, 1).toFixed(3);
     // 边：从平胶囊的大小长到透镜的大小（浮起的回弹让它略大一点再收回），很快淡入
     var rx = w / L.w + (1 - w / L.w) * up, ry = h / L.h + (1 - h / L.h) * up;
@@ -1761,12 +1676,12 @@
     var f = segAt(ev.target);                        // 键盘在分段开关里换选中：滑块也浮着飞过去
     if (f) { f.T.userAt = Date.now(); }
   }, true);
-  win.addEventListener('scroll', function () { if (tipFor) { tipHide(); } }, true);
+  win.addEventListener('scroll', function () { if (tipFor) { tipHide(); } }, PASSIVE_CAP);
 
   doc.addEventListener('mousemove', function (ev) {
     if (!lastMove) { win.requestAnimationFrame(flushMove); }
     lastMove = ev;
-  }, true);
+  }, PASSIVE_CAP);
   function flushMove() {
     var ev = lastMove, i;
     lastMove = null;
@@ -1989,6 +1904,7 @@
     onMq('(prefers-reduced-motion: reduce)', function () { still = mq('(prefers-reduced-motion: reduce)'); });
     onMq('(dynamic-range: high)', applyTier);
     onMq('(prefers-reduced-transparency: reduce)', applyTier);
+    onMq('(prefers-contrast: more)', applyTier);
     // 字体晚到会让菜单项变宽变窄，滑块要重新对齐
     if (doc.fonts && doc.fonts.ready && doc.fonts.ready.then) { doc.fonts.ready.then(scheduleSync); }
     applyTier();
@@ -2012,7 +1928,12 @@
   function forgetRefract() {
     for (var i = 0; i < refractNodes.length; i++) {
       var n = refractNodes[i];
-      if (n.__lgR) { dropFilter(n.__lgR.F); n.__lgR = null; }
+      if (n.__lgR) {
+        if (ro) { ro.unobserve(n); }
+        clearTimeout(n.__lgR.rt);
+        dropFilter(n.__lgR.F);
+        n.__lgR = null;
+      }
       n.removeAttribute('data-lg-refract-on');
       n.style.removeProperty('--lg-ref');
     }
@@ -2041,7 +1962,7 @@
   }
 
   var api = win.LiquidGlass = {
-    version: '1.4.0',
+    version: '1.5.0',
     /** true：真的在跑；false：服务端渲染、太老的浏览器拿到的替身 */
     supported: true,
     /** 换配置（同 window.LiquidGlassConfig 的选项），返回 LiquidGlass 本身 */

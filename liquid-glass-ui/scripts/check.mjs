@@ -96,10 +96,14 @@ if (depth) { bad.push(`文件结束时还有 ${depth} 个 { 没有配对`); }
 check('样式表括号配对', bad);
 
 const defined = new Set([...plain.matchAll(/(--[\w-]+)\s*:/g)].map(m => m[1]));
-const LOCAL = ['--lg-t', '--lg-b', '--lg-s', '--lg-rw', '--lg-ref', '--mx', '--my', '--m', '--a', '--p', '--lg-z'];
+const LOCAL = ['--lg-t', '--lg-b', '--lg-rb', '--lg-s', '--lg-rw', '--lg-ref', '--mx', '--my', '--m', '--a', '--p', '--lg-z'];
 const used = [...plain.matchAll(/var\(\s*(--[\w-]+)/g)].map(m => m[1]);
 check('用到的 var(--x) 都有定义（或是约定的局部变量）',
   [...new Set(used)].filter(v => !defined.has(v) && !LOCAL.includes(v)).map(v => `${v} 没有定义`));
+
+// 避免 Safari/Firefox 的 @supports (backdrop-filter: url(...)) 假阳性变白坑
+const badSupports = [...plain.matchAll(/@supports[^{]+/g)].map(m => m[0]).filter(s => /backdrop-filter[^)]*url\s*\(/i.test(s));
+check('样式表没有 @supports (backdrop-filter: url(...)) 假阳性陷阱', badSupports.map(s => s.trim().slice(0, 80)));
 
 function block(sel) {
   const at = noComments.indexOf(sel);
@@ -125,7 +129,7 @@ check('深色令牌两块一致，且都在浅色里有', tk);
 
 const classesInCss = new Set([...plain.matchAll(/\.(lg-[\w-]+)/g)].map(m => m[1]));
 const jsClasses = [...js.matchAll(/className\s*=\s*'([^']+)'/g)].flatMap(m => m[1].split(/\s+/)).filter(c => /^lg-/.test(c) && !/-$/.test(c));
-jsClasses.push('lg-thumb-seg', 'lg-thumb-nav', 'lg-thumb-cursor', 'lg-lens-sh', 'lg-lens-glass', 'lg-lens-ref', 'lg-lens-light', 'lg-lens-under');
+jsClasses.push('lg-thumb-seg', 'lg-thumb-nav', 'lg-thumb-cursor', 'lg-lens-sh', 'lg-lens-glass', 'lg-lens-light', 'lg-lens-under');
 const presetClasses = [...js.matchAll(/sel:\s*'([^']+)'/g)].flatMap(m => [...m[1].matchAll(/\.(lg-[\w-]+)/g)].map(x => x[1]));
 check('脚本插入的元素、预设里的组件类，样式表里都有',
   [...new Set([...jsClasses, ...presetClasses])].filter(c => c !== 'lg-defs' && !classesInCss.has(c)).map(c => `.${c} 在样式表里没有`));
@@ -145,34 +149,49 @@ for (const p of htmlPaths) {
     [...new Set([...inPage, ...inPageJs])].filter(c => !classesInCss.has(c) && !pageCss.has(c) && c !== 'lg-toast--').map(c => `.${c}`));
 }
 
-// 位移曲线 D(s) = depth·(1 − s/b)² 的常数（面板 K、透镜 LENS_K、分几段 PASSES）：脚本与离线生成器各写一份，
-// 改了一边忘了另一边，静态滤镜就和运行时对不上
+// 超椭圆凸面 + 斯涅尔折射常数（IOR、ALPHA、U0、PANEL_K、LENS_K）：全功能脚本、轻量折射脚本与离线生成器三处必须完全一致
 if (!argv.length) {
   const py = readFileSync(resolve(here, 'displacement_map.py'), 'utf8');
-  const pairs = [['K', /\bvar K = ([\d.]+)/, /^K = ([\d.]+)/m], ['LENS_K', /\bLENS_K = ([\d.]+)/, /^LENS_K = ([\d.]+)/m], ['PASSES', /\bPASSES = (\d+)/, /^PASSES = (\d+)/m]];
-  check('折射的位移曲线常数（K、LENS_K、PASSES）与 displacement_map.py 一致', pairs.flatMap(([name, rj, rp]) => {
-    const a = rj.exec(js), b = rp.exec(py);
-    return !a || !b ? [`找不到 ${name}（liquid-glass.js 里的 ${name} = …，或 displacement_map.py 里的 ${name} = …）`]
-      : a[1] !== b[1] ? [`${name}：liquid-glass.js 是 ${a[1]}，displacement_map.py 是 ${b[1]}`] : [];
+  const lensJs = readFileSync(resolve(assets, 'liquid-glass-lens.js'), 'utf8');
+  const pairs = [
+    ['IOR', /\bIOR = ([\d.]+)/, /^IOR = ([\d.]+)/m],
+    ['ALPHA', /\bALPHA = ([\d.]+)/, /^ALPHA = ([\d.]+)/m],
+    ['U0', /\bU0 = ([\d.]+)/, /^U0 = ([\d.]+)/m],
+    ['PANEL_K', /\bPANEL_K = ([\d.]+)/, /^PANEL_K = ([\d.]+)/m],
+    ['LENS_K', /\bLENS_K = ([\d.]+)/, /^LENS_K = ([\d.]+)/m]
+  ];
+  check('超椭圆斯涅尔折射常数（IOR、ALPHA、U0、PANEL_K、LENS_K）在三处实现间一致', pairs.flatMap(([name, rj, rp]) => {
+    const a = rj.exec(js), b = rj.exec(lensJs), c = rp.exec(py);
+    if (!a || !b || !c) { return [`找不到 ${name}（js=${a && a[1]}, lens=${b && b[1]}, py=${c && c[1]}）`]; }
+    return (a[1] !== b[1] || a[1] !== c[1]) ? [`${name}：liquid-glass.js=${a[1]}，liquid-glass-lens.js=${b[1]}，displacement_map.py=${c[1]}`] : [];
   }));
-  // 滤镜链里不许再有「按位移大小决定用不用折射结果」的门控、按 m 加权的模糊层和乳白：Mac 上 Chrome 的 Skia Graphite
-  // 把那道门控画成透镜里离边约 20px 的一圈硬接缝（pitfalls.md #45）；模糊和乳白真机上并排比过没有更好看。
-  // 位移结果只按形状裁（in2="map"）、垫在原图上
-  const gate = [/result: 'rw'/, /result: 'bw'/, /result: 'vw'/, /feGaussianBlur/, /lg-scatter/].filter(r => r.test(js)).map(r => String(r));
-  check('折射滤镜链里没有门控、模糊层、乳白（Graphite 的接缝，pitfalls #45）', gate.map(g => `liquid-glass.js 里还有 ${g}`));
+
+  // 轻量折射脚本 liquid-glass-lens.js 同样满足 ES5 与不碰页面 classList 铁律
+  const lensCode = stripJs(lensJs), lensBad = [];
+  lensCode.split('\n').forEach((l, n) => {
+    for (const [re, what] of rules) { if (re.test(l)) { lensBad.push(`第 ${n + 1} 行：${what}`); } }
+    if (/classList\s*\.\s*(add|remove|toggle|replace)\b/.test(l)) { lensBad.push(`第 ${n + 1} 行改了 classList`); }
+  });
+  check('轻量折射脚本（liquid-glass-lens.js）只用 ES5 且不改页面 classList', lensBad);
+
+  // 滤镜链里不许再有门控、模糊层、乳白（Graphite 接缝，pitfalls #45）
+  const gate = [/result:\s*'rw'/, /result:\s*'bw'/, /result:\s*'vw'/, /feGaussianBlur/, /lg-scatter/]
+    .filter(r => r.test(js) || r.test(lensJs)).map(r => String(r));
+  check('折射滤镜链里没有门控、模糊层、乳白（Graphite 的接缝，pitfalls #45）', gate.map(g => `滤镜链里还有 ${g}`));
 }
 
-// 版本号写在好几处：脚本文件头、脚本里的 version（真的那一份和替身那一份）、样式表文件头、仓库根的 package.json。
-// 发布时 CI 按脚本里的 version 打标签，其余几处对不上，装上的包就和标签对不上
+// 版本号写在好几处：脚本文件头、脚本里的 version、轻量脚本、样式表文件头、仓库根的 package.json
 if (!argv.length) {
+  const lensJs = readFileSync(resolve(assets, 'liquid-glass-lens.js'), 'utf8');
   const vs = [];
-  const head = /v(\d+\.\d+\.\d+)/.exec(js.slice(0, 200)), chead = /v(\d+\.\d+\.\d+)/.exec(css.slice(0, 200));
-  vs.push(['liquid-glass.js 文件头', head && head[1]], ['liquid-glass.css 文件头', chead && chead[1]]);
+  const head = /v(\d+\.\d+\.\d+)/.exec(js.slice(0, 200)), chead = /v(\d+\.\d+\.\d+)/.exec(css.slice(0, 200)), lhead = /v(\d+\.\d+\.\d+)/.exec(lensJs.slice(0, 200));
+  vs.push(['liquid-glass.js 文件头', head && head[1]], ['liquid-glass.css 文件头', chead && chead[1]], ['liquid-glass-lens.js 文件头', lhead && lhead[1]]);
   for (const m of js.matchAll(/version:\s*'([^']+)'/g)) { vs.push(['liquid-glass.js 里的 version', m[1]]); }
+  for (const m of lensJs.matchAll(/version:\s*'([^']+)'/g)) { vs.push(['liquid-glass-lens.js 里的 version', m[1]]); }
   try { vs.push(['package.json', JSON.parse(readFileSync(resolve(here, '..', '..', 'package.json'), 'utf8')).version]); } catch (e) { /* 拷进别的项目、没有 package.json */ }
-  const want = vs[2] && vs[2][1];
-  check('版本号各处一致（脚本、样式表、package.json）',
-    vs.length < 4 ? ['脚本里至少要有两处 version（真的一份、替身一份）'] : vs.filter(v => v[1] !== want).map(v => `${v[0]} 是 ${v[1]}，脚本里是 ${want}`));
+  const want = vs[3] && vs[3][1];
+  check('版本号各处一致（全功能脚本、轻量脚本、样式表、package.json）',
+    vs.length < 6 ? ['脚本里版本声明数量不足'] : vs.filter(v => v[1] !== want).map(v => `${v[0]} 是 ${v[1]}，脚本里是 ${want}`));
 }
 
 // 服务端渲染：Node 里没有 window / document，require 与 import 都不能报错，拿到的是替身（supported: false，方法都在）
@@ -180,10 +199,13 @@ if (!argv.length) {
   const bad = [];
   try {
     const { createRequire } = await import('node:module');
-    const L = createRequire(import.meta.url)(resolve(assets, 'liquid-glass.js'));
-    if (!L || L.supported !== false || typeof L.init !== 'function' || L.init({}) !== L || L.mode() !== 'off') { bad.push('require 拿到的不是替身：' + JSON.stringify(L)); }
+    const req = createRequire(import.meta.url);
+    const L = req(resolve(assets, 'liquid-glass.js'));
+    if (!L || L.supported !== false || typeof L.init !== 'function' || L.init({}) !== L || L.mode() !== 'off') { bad.push('require liquid-glass.js 拿到的不是替身：' + JSON.stringify(L)); }
     const M = (await import(pathToFileURL(resolve(assets, 'liquid-glass.mjs')).href)).default;
     if (M !== L) { bad.push('import liquid-glass.mjs 拿到的和 require 的不是同一个'); }
+    const LL = req(resolve(assets, 'liquid-glass-lens.js'));
+    if (!LL || LL.supported !== false || LL.tier() !== 'l0' || typeof LL.refresh !== 'function') { bad.push('require liquid-glass-lens.js 拿到的不是替身：' + JSON.stringify(LL)); }
   } catch (e) { bad.push('报错：' + String(e).slice(0, 160)); }
   check('服务端渲染时 require / import 不报错，拿到替身', bad);
 }

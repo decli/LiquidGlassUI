@@ -383,3 +383,24 @@ Chrome 给自动填充过的输入框（`:-webkit-autofill`）一层浅蓝底、
 二是把品牌色原样当 `--lg-accent`（字、焦点描边的颜色）用，亮色在白卡片上只有 1.5–2:1。
 → 选中项、品牌色块的字一律用 `--lg-on-accent`（危险项是红底，永远白字）；品牌色用 `scripts/accent.mjs` 或 `LiquidGlass.setAccent()`
 推出来：字的颜色压到卡片上 ≥ 4.5:1，按钮上白字不够就换深色字（principles.md §11）。别手改 9 个令牌，`check.mjs` 会验推导本身对不对。
+
+### 49. 写了 `@supports (backdrop-filter: url(#x))` 反而让 Safari / Firefox 整片变白
+
+CSS 语法检查对 `backdrop-filter: url(#x)` 存在经典假阳性：Safari 与 Firefox 会认为这条 `@supports` 成立，进入分支后应用包含 `url(#x)` 的 `backdrop-filter` 声明，但在渲染阶段因为不支持 SVG 滤镜作为背景滤镜，把整条 `backdrop-filter`（连带后面的 `blur()`、`saturate()`）全部静默丢弃——结果玻璃完全失去模糊、变成发白的半透明片。
+→ **CSS `@supports` 里只允许检测 `backdrop-filter: blur(1px)`**（第一层纯 CSS 玻璃）；Chromium 的 SVG 物理折射（第二层）只能由脚本排除 iOS 后按桌面/Android Chromium 品牌挂上 `data-lg-tier="l2"` 与 `data-lg-refract-on` 启用。`check.mjs` 已把 `@supports (... url(...))` 列为自动拦截项。
+
+### 50. 多通 RGB 色散、嵌套 `backdrop-filter` 与常驻 `will-change` 同时毁掉观感和帧率
+
+1.4 版的滤镜链给每块折射元素建了 27 个 SVG 原语（含 6 个 `feDisplacementMap` 做红绿蓝三路分离），同时悬停透镜在面板内又嵌套了第二层 `backdrop-filter` + SVG 滤镜，并在静止元素上常驻 `will-change: transform`。结果：
+1. 小字号中文在 6 通 RGB 位移下泛出刺眼的红青彩边；
+2. 鼠标快速划过侧栏/菜单时频繁分配/回收大纹理与强制重排，轻薄本风扇狂转。
+→ 1.5 起：折射链收敛为**单通 2 原语**（`<feImage>` + `<feDisplacementMap>`），用超椭圆凸面 + 斯涅尔定律一次生成并按几何缓存；悬停透镜改为纯 CSS 双极内菲涅尔清透玻璃（0 嵌套滤镜）；`will-change` 只在浮起态（`.lg-lift[data-up]`）临时开启；`scroll` / `mousemove` 一律被动监听。
+
+### 51. HDR 屏上每个胶囊/导航条顶部冒出刺眼白斑，一截图又立刻变暗
+
+1.4 之前在 `(dynamic-range: high)` 的屏幕（MacBook Pro XDR、Studio Display、OLED HDR 屏）上会自动升到 `l3`，往 `.lg-chip`、`.lg-seg--glass`、`.lg-sidebar`、`.lg-dialog`、`.lg-panel` 顶部 `left: 14%; width: 44%; height: 6px` 插入一张编码为 **609 尼特（参考白 203 尼特 × 3 倍）** 的 16 位 BT.2020/PQ PNG 贴片（`<img class="lg-hdr">`），叠加 `--lg-sheen` 的左上角径向聚光圆斑。结果：
+1. 在 HDR 屏上系统 EDR 余量把这块 `6px × 44%` 椭圆拉亮到 SDR 纯白的 3 倍，看起来像故意贴在按钮顶部的刺眼头灯斑，且直通 PQ alpha 边缘还会带出一圈微灰晕；
+2. 截图工具（macOS / Windows 录屏截屏）切回 SDR 色彩空间（EDR 余量归零）时，它立刻从 609 尼特掉回普通白色，肉眼可见地「一截图就变暗」；
+3. 真 iOS 26 液态玻璃从不在胶囊顶部贴独立过曝白斑，它的玻璃光泽完全来自贴合轮廓的 1px 连续双极内菲涅尔环与真边缘折射。
+→ 默认关闭 `.lg-hdr` 预设（`PRESETS.hdr = []`）且不自动切 `l3`（仅开发者显式配置 `data-lg-hdr` / `init({ hdr })` 时才启用）；`--lg-sheen` 改为全幅均匀微镜面垂直过渡、`--lg-fresnel` 收紧为 3px 晶体薄壁收光，同时把 `.lg-seg--glass` 纳入默认 2 原语物理边缘折射。`shoot.mjs` 已在模拟 `dynamic-range: high` 下加了回归守卫。
+

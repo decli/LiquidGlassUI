@@ -1,9 +1,16 @@
 /*!
- * Liquid Glass UI —— 样式 v1.4.0
+ * Liquid Glass UI —— 样式 v1.5.0
  *
- * 一套照 Apple Liquid Glass 做的网页材质与组件：控制层（侧栏、页头胶囊、弹出层、工具条、提示）是玻璃，
- * 内容层（卡片、表格）是不透光的「实心厚玻璃」。动效与折射由同目录的 liquid-glass.js 驱动，
- * 不加载它页面照样能用：没有透镜，悬停退回叠一层薄暗；选中项画自己的底色。
+ * 三层渐进液态玻璃架构：
+ *   ① 底层（全浏览器，Safari / Firefox 无缝呈现）：全站无外框纯 CSS 双极内菲涅尔光 + 轻量 blur + saturate(195%) + 指针内光晕；
+ *      @supports 只探测 blur(1px)，绝不写 url()，避免 Safari / Firefox 假阳性变白坑。
+ *   ② 增强层（仅 Chromium，由 liquid-glass.js 或轻量 liquid-glass-lens.js 挂上）：
+ *      按超椭圆 y = (1 − (1 − x)^4)^(1/4) + 斯涅尔定律（n = 1.5）生成一次凸面置换贴图，
+ *      通过 2 原语 SVG 滤镜 backdrop-filter: url(#lg-lens-…) 给压在内容上的 L1 浮层做真边缘物理折射。
+ *   ③ 无障碍兜底：prefers-reduced-transparency 与 prefers-contrast: more 切高对比实底、关滤镜。
+ *
+ * 控制层（侧栏、页头胶囊、弹出层、工具条、提示）是玻璃，内容层（卡片、表格）是不透光的「实心厚玻璃」。
+ * 不加载脚本页面照样能用：完整保留底层双极内菲涅尔清透玻璃、悬停退回薄暗、选中项画自己的底色。
  * 原理、参数、踩过的坑见 references/。
  *
  * ── 目录 ──────────────────────────────────────────────────────────────
@@ -21,8 +28,8 @@
  * ── 贯穿全篇的规则 ────────────────────────────────────────────────────
  *   · 悬停不改 background：改背景会把选中项的实底盖掉。有脚本时（<html data-lg-lens>）悬停是一颗
  *     垫在字底下的清玻璃透镜；没有时退回 box-shadow: inset 0 0 0 999px var(--lg-hover)。
- *   · 一块玻璃 = 宿主（位置、圆角、投影，背景透明）+ ::before（底色 + backdrop-filter）+ ::after（1.2px 高光环）。
- *     滤镜不能直接挂在带投影的宿主上：Chromium 会按「含投影的溢出范围」算滤镜坐标，折射整片错位。
+ *   · 一块玻璃 = 宿主（位置、圆角、软投影，无外框、背景透明）+ ::before（底色 + 内菲涅尔光 + backdrop-filter）+ ::after（双极菲涅尔高光环）。
+ *     外投影留在宿主上、滤镜挂在 ::before 上：Chromium 会按「含外投影的溢出范围」算滤镜坐标，外投影与滤镜不能同层。
  *   · 玻璃的祖先不能有 opacity < 1 / filter / mask / clip-path / backdrop-filter——它会变成「背景根」，
  *     玻璃就只采得到它里面的东西、采不到页面。所以弹出动画只动 transform，不做淡入。
  *   · data-theme 写在 <html> 上：--lg-pro-sh 这类「引用别的变量的变量」只在 :root 定义一次，
@@ -61,20 +68,30 @@
   --lg-ctl-h: 36px;
   --lg-ctl-h-sm: 30px;
 
-  /* 玻璃：底色（普通 / 工具条 / 弹出层 越来越实）、实色档、高光环、顶部柔光、轮廓、投影 */
+  /* 玻璃：清透底色（普通 / 工具条 / 弹出层 按背后内容密度递增）、实色档、高对比无障碍实底、双极内菲涅尔光、顶部柔光、指针内光晕、无外框软投影 */
   --lg-well: rgba(23, 32, 42, .055);
   --lg-accent-glass: rgba(47, 111, 224, .11);
   --lg-err-glass: rgba(179, 38, 30, .07);
-  --lg-tint: rgba(255, 255, 255, .58);
-  --lg-tint-bar: rgba(251, 252, 254, .66);
-  --lg-tint-menu: rgba(250, 251, 253, .78);
-  --lg-tint-danger: rgba(255, 236, 235, .72);
+  --lg-tint: rgba(255, 255, 255, .38);
+  --lg-tint-bar: rgba(252, 253, 255, .48);
+  --lg-tint-menu: rgba(252, 253, 255, .72);
+  --lg-tint-danger: rgba(255, 232, 230, .62);
   --lg-solid: #f8fafc;
-  --lg-rim: linear-gradient(180deg, #ffffff, rgba(255, 255, 255, .42) 16%, rgba(255, 255, 255, .1) 42%, rgba(255, 255, 255, .08) 68%, rgba(255, 255, 255, .62));
-  --lg-sheen: radial-gradient(130% 90% at 16% -24%, rgba(255, 255, 255, .62), rgba(255, 255, 255, 0) 56%);
-  --lg-edge: 0 0 0 .5px rgba(15, 23, 42, .13);
-  --lg-shadow: 0 1px 2px rgba(15, 23, 42, .06), 0 14px 34px -10px rgba(15, 23, 42, .24);
-  --lg-shadow-lo: 0 1px 1.5px rgba(15, 23, 42, .08), 0 6px 16px -6px rgba(15, 23, 42, .2);
+  --lg-solid-hc: #ffffff;
+  --lg-br: 1.03;
+  /* 双极内菲涅尔高光环：左上主光源极（315°）与右下对边内反射极（135°），两侧自然淡出，无黑灰外描边、无顶部局部亮斑 */
+  --lg-rim: conic-gradient(from 315deg, #ffffff 0deg, rgba(255, 255, 255, .34) 44deg, rgba(255, 255, 255, .07) 90deg, rgba(255, 255, 255, .28) 136deg,
+    rgba(255, 255, 255, .88) 180deg, rgba(255, 255, 255, .28) 224deg, rgba(255, 255, 255, .07) 270deg, rgba(255, 255, 255, .34) 316deg, #ffffff 360deg);
+  /* 紧致晶体双极内菲涅尔（仅 inset，贴合 1px 玻璃壁收光，去掉宽糊雾环） */
+  --lg-fresnel: inset 0 1px 0 rgba(255, 255, 255, .96), inset 0 -1px 0 rgba(255, 255, 255, .54),
+    inset 0 0 3px rgba(255, 255, 255, .26), inset 0 -6px 14px -10px rgba(15, 23, 42, .08);
+  /* 全幅均匀微镜面通透过渡（替代旧版左上角径向聚光亮斑） */
+  --lg-sheen: linear-gradient(180deg, rgba(255, 255, 255, .22) 0%, rgba(255, 255, 255, .03) 44%, rgba(255, 255, 255, 0) 74%, rgba(255, 255, 255, .08) 100%);
+  --lg-glow-c: rgba(255, 255, 255, .40);
+  /* 无外框：只留极轻的浮起环境影，玻璃轮廓完全由双极内菲涅尔光界定（--lg-edge 留作透明空别名兼容旧样式） */
+  --lg-edge: 0 0 0 0 transparent;
+  --lg-shadow: 0 2px 6px rgba(15, 23, 42, .06), 0 14px 36px -10px rgba(15, 23, 42, .20);
+  --lg-shadow-lo: 0 1px 3px rgba(15, 23, 42, .07), 0 8px 20px -8px rgba(15, 23, 42, .16);
 
   /* 着色玻璃：主操作（蓝）与危险（红）——上亮下深的渐变 + 上沿高光 + 同色光晕 */
   --lg-pro-top: #4a86f0;   --lg-pro-bot: #2a66dc;   --lg-pro-glow: rgba(47, 111, 224, .5);
@@ -85,44 +102,44 @@
   --lg-red-sh-hover: inset 0 1px 0 rgba(255, 255, 255, .28), inset 0 -1px 0 rgba(0, 0, 0, .1), 0 2px 3px rgba(15, 23, 42, .1), 0 12px 24px -8px var(--lg-red-glow);
   /* 白玻璃按钮。悬停的指尖光带一点主色——白光打在白按钮上等于没打 */
   --lg-sec-bg: linear-gradient(180deg, #ffffff, #f6f8fb);
-  --lg-sec-sh: 0 0 0 .5px rgba(15, 23, 42, .2), 0 1px 1.5px rgba(15, 23, 42, .08), inset 0 1px 0 #ffffff;
+  --lg-sec-sh: 0 0 0 .5px rgba(15, 23, 42, .14), 0 1px 2px rgba(15, 23, 42, .07), inset 0 1px 0 #ffffff;
   --lg-sec-glow: rgba(47, 111, 224, .13);
-  --lg-sec-sh-hover: 0 0 0 .5px rgba(15, 23, 42, .28), 0 6px 14px -6px rgba(15, 23, 42, .28), inset 0 1px 0 #ffffff;
+  --lg-sec-sh-hover: 0 0 0 .5px rgba(15, 23, 42, .2), 0 6px 14px -6px rgba(15, 23, 42, .24), inset 0 1px 0 #ffffff;
   /* 玻璃按钮悬停时浮起多少；「精简」「关闭」里是 0（§17） */
   --lg-lift: -1px;
   /* 侧栏每一组菜单项垫的底板（iPadOS「设置」那样）；危险组的底板带一点红 */
-  --lg-plate: rgba(255, 255, 255, .72);
-  --lg-plate-sh: 0 0 0 .5px rgba(15, 23, 42, .07), 0 1px 2px rgba(15, 23, 42, .04);
+  --lg-plate: rgba(255, 255, 255, .64);
+  --lg-plate-sh: inset 0 1px 0 rgba(255, 255, 255, .85), 0 1px 3px rgba(15, 23, 42, .04);
   --lg-plate-danger: rgba(179, 38, 30, .06);
-  --lg-plate-danger-sh: 0 0 0 .5px rgba(179, 38, 30, .14);
+  --lg-plate-danger-sh: inset 0 0 0 .5px rgba(179, 38, 30, .14);
   /* 凹槽（分段开关的槽、输入框、进度条的槽）：光从上面来，上唇底下一道阴影、下唇一道亮线——压进去的，不是画上去的 */
   --lg-well-sh: inset 0 1px 2px rgba(15, 23, 42, .08), inset 0 -1px 0 rgba(255, 255, 255, .75);
   /* 凹槽上的白滑块、实心厚玻璃、输入框、遮罩 */
   --lg-seg-thumb: #ffffff;
-  --lg-seg-sh: 0 1px 2px rgba(15, 23, 42, .14), 0 0 0 .5px rgba(15, 23, 42, .08);
-  --lg-card-sh: 0 0 0 .5px rgba(15, 23, 42, .09), 0 1px 2px rgba(15, 23, 42, .05), 0 10px 24px -16px rgba(15, 23, 42, .2), inset 0 1px 0 #ffffff;
+  --lg-seg-sh: 0 1px 3px rgba(15, 23, 42, .12), inset 0 1px 0 #ffffff;
+  --lg-card-sh: 0 1px 2px rgba(15, 23, 42, .05), 0 10px 24px -16px rgba(15, 23, 42, .18), inset 0 1px 0 #ffffff;
   --lg-fld: #f7f9fb;
   --lg-fld-focus: #ffffff;
   --lg-scrim: rgba(30, 40, 55, .18);
-  /* 透镜（悬停 / 键盘焦点那颗清玻璃） */
-  --lg-hl-tint: rgba(255, 255, 255, .5);
-  --lg-hl-under-tint: rgba(255, 255, 255, .72);
-  --lg-hl-glow: rgba(255, 255, 255, .9);
-  --lg-hl-edge: 0 0 0 .5px rgba(15, 23, 42, .14);
-  --lg-hl-sh: 0 1px 1px rgba(15, 23, 42, .06), 0 7px 16px -7px rgba(15, 23, 42, .34);
+  /* 透镜（悬停 / 键盘焦点那颗清玻璃：纯 CSS 双极内菲涅尔光，零嵌套 backdrop-filter / SVG 开销） */
+  --lg-hl-tint: rgba(255, 255, 255, .58);
+  --lg-hl-under-tint: rgba(255, 255, 255, .76);
+  --lg-hl-glow: rgba(255, 255, 255, .92);
+  --lg-hl-sh: 0 1px 2px rgba(15, 23, 42, .05), 0 7px 16px -7px rgba(15, 23, 42, .26);
   --lg-hl-solid: rgba(23, 32, 42, .07);
   --lg-hl-onsel-tint: rgba(255, 255, 255, .08);
-  --lg-hl-rim: linear-gradient(165deg, #ffffff, rgba(255, 255, 255, .35) 30%, rgba(15, 23, 42, .04) 62%, rgba(15, 23, 42, .16));
-  --lg-hl-inset: inset 0 1px 1px rgba(255, 255, 255, .95), inset 0 -1px 2px rgba(15, 23, 42, .07);
+  --lg-hl-rim: conic-gradient(from 315deg, #ffffff 0deg, rgba(255, 255, 255, .36) 48deg, rgba(15, 23, 42, .04) 95deg,
+    rgba(255, 255, 255, .28) 140deg, rgba(255, 255, 255, .86) 180deg, rgba(255, 255, 255, .24) 225deg, rgba(15, 23, 42, .04) 270deg, rgba(255, 255, 255, .36) 315deg, #ffffff 360deg);
+  --lg-hl-inset: inset 0 1px 1px rgba(255, 255, 255, .95), inset 0 -1px 1.5px rgba(255, 255, 255, .6);
   /* 玻璃导航条停着时的选中项：一块平胶囊，浅色里比玻璃略深一点、深色里略亮一点，只有一道很淡的顶边高光 */
-  --lg-tab-sel: linear-gradient(180deg, rgba(23, 32, 42, .085), rgba(23, 32, 42, .06));
-  --lg-tab-sel-sh: inset 0 1px 0 rgba(255, 255, 255, .55), inset 0 0 0 .5px rgba(23, 32, 42, .04);
-  /* 分段开关按住时浮起的那块清玻璃：里面不铺色；一圈极淡的描边 + 浮起的影子，左上、右下两道斜对角高光 */
-  --lg-lift-sh: 0 0 0 .5px rgba(15, 23, 42, .14), 0 8px 18px -8px rgba(15, 23, 42, .3);
-  --lg-lift-spec: conic-gradient(from 0deg, rgba(255, 255, 255, .5), rgba(255, 255, 255, .2) 70deg, rgba(255, 255, 255, .2) 100deg,
-    rgba(255, 255, 255, .9) 140deg, rgba(255, 255, 255, .2) 185deg, rgba(255, 255, 255, .2) 265deg, #ffffff 310deg, rgba(255, 255, 255, .5));
-  --lg-toast-good: rgba(226, 245, 234, .82);
-  --lg-toast-bad: rgba(252, 230, 230, .86);
+  --lg-tab-sel: linear-gradient(180deg, rgba(23, 32, 42, .085), rgba(23, 32, 42, .055));
+  --lg-tab-sel-sh: inset 0 1px 0 rgba(255, 255, 255, .62);
+  /* 分段开关按住时浮起的那块清玻璃：无外框，纯双极内菲涅尔高光 + 浮起软影 */
+  --lg-lift-sh: 0 8px 20px -8px rgba(15, 23, 42, .24), inset 0 1px 0 rgba(255, 255, 255, .92), inset 0 -1px 0 rgba(255, 255, 255, .64);
+  --lg-lift-spec: conic-gradient(from 315deg, #ffffff 0deg, rgba(255, 255, 255, .34) 44deg, rgba(255, 255, 255, .06) 90deg, rgba(255, 255, 255, .34) 136deg,
+    rgba(255, 255, 255, .92) 180deg, rgba(255, 255, 255, .34) 224deg, rgba(255, 255, 255, .06) 270deg, rgba(255, 255, 255, .34) 316deg, #ffffff 360deg);
+  --lg-toast-good: rgba(226, 245, 234, .76);
+  --lg-toast-bad: rgba(252, 230, 230, .80);
 }
 
 /* 深色：显式选择 */
@@ -147,49 +164,54 @@
   --lg-well: rgba(255, 255, 255, .06);
   --lg-accent-glass: rgba(77, 142, 245, .17);
   --lg-err-glass: rgba(242, 140, 140, .1);
-  --lg-tint: rgba(30, 35, 43, .58);
-  --lg-tint-bar: rgba(24, 29, 36, .7);
-  --lg-tint-menu: rgba(28, 33, 41, .82);
-  --lg-tint-danger: rgba(80, 24, 24, .62);
+  --lg-tint: rgba(26, 32, 42, .40);
+  --lg-tint-bar: rgba(22, 27, 36, .50);
+  --lg-tint-menu: rgba(24, 29, 38, .72);
+  --lg-tint-danger: rgba(84, 24, 24, .56);
   --lg-solid: #1a2028;
-  --lg-rim: linear-gradient(180deg, rgba(255, 255, 255, .62), rgba(255, 255, 255, .18) 16%, rgba(255, 255, 255, .05) 42%, rgba(255, 255, 255, .05) 68%, rgba(255, 255, 255, .3));
-  --lg-sheen: radial-gradient(130% 90% at 16% -24%, rgba(255, 255, 255, .16), rgba(255, 255, 255, 0) 56%);
-  --lg-edge: 0 0 0 .5px rgba(0, 0, 0, .7);
-  --lg-shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 16px 38px -10px rgba(0, 0, 0, .66);
-  --lg-shadow-lo: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 18px -6px rgba(0, 0, 0, .55);
+  --lg-solid-hc: #141921;
+  --lg-br: 1.07;
+  --lg-rim: conic-gradient(from 315deg, rgba(255, 255, 255, .68) 0deg, rgba(255, 255, 255, .18) 44deg, rgba(255, 255, 255, .04) 90deg, rgba(255, 255, 255, .14) 136deg,
+    rgba(255, 255, 255, .44) 180deg, rgba(255, 255, 255, .14) 224deg, rgba(255, 255, 255, .04) 270deg, rgba(255, 255, 255, .18) 316deg, rgba(255, 255, 255, .68) 360deg);
+  --lg-fresnel: inset 0 1px 0 rgba(255, 255, 255, .36), inset 0 -1px 0 rgba(255, 255, 255, .16),
+    inset 0 0 3px rgba(255, 255, 255, .07), inset 0 -6px 14px -10px rgba(0, 0, 0, .42);
+  --lg-sheen: linear-gradient(180deg, rgba(255, 255, 255, .09) 0%, rgba(255, 255, 255, .01) 44%, rgba(255, 255, 255, 0) 74%, rgba(255, 255, 255, .04) 100%);
+  --lg-glow-c: rgba(255, 255, 255, .14);
+  --lg-shadow: 0 2px 6px rgba(0, 0, 0, .32), 0 16px 38px -10px rgba(0, 0, 0, .62);
+  --lg-shadow-lo: 0 2px 4px rgba(0, 0, 0, .30), 0 8px 20px -6px rgba(0, 0, 0, .52);
   --lg-pro-top: #5b97fa;   --lg-pro-bot: #3574e6;   --lg-pro-glow: rgba(77, 142, 245, .45);
   --lg-red-top: #e0524d;   --lg-red-bot: #b8302a;   --lg-red-glow: rgba(224, 82, 77, .4);
   --lg-sec-bg: rgba(255, 255, 255, .08);
-  --lg-sec-sh: 0 0 0 .5px rgba(255, 255, 255, .12), 0 1px 2px rgba(0, 0, 0, .3), inset 0 1px 0 rgba(255, 255, 255, .06);
+  --lg-sec-sh: 0 1px 2px rgba(0, 0, 0, .3), inset 0 1px 0 rgba(255, 255, 255, .16), inset 0 -1px 0 rgba(255, 255, 255, .05);
   --lg-sec-glow: rgba(255, 255, 255, .14);
-  --lg-sec-sh-hover: 0 0 0 .5px rgba(255, 255, 255, .2), 0 6px 14px -6px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .08);
+  --lg-sec-sh-hover: 0 6px 14px -6px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .24), inset 0 -1px 0 rgba(255, 255, 255, .08);
   --lg-plate: rgba(255, 255, 255, .045);
-  --lg-plate-sh: 0 0 0 .5px rgba(255, 255, 255, .07);
+  --lg-plate-sh: inset 0 1px 0 rgba(255, 255, 255, .08), inset 0 0 0 .5px rgba(255, 255, 255, .05);
   --lg-plate-danger: rgba(242, 140, 140, .07);
-  --lg-plate-danger-sh: 0 0 0 .5px rgba(242, 140, 140, .16);
+  --lg-plate-danger-sh: inset 0 0 0 .5px rgba(242, 140, 140, .16);
   --lg-well-sh: inset 0 1px 2px rgba(0, 0, 0, .35), inset 0 -1px 0 rgba(255, 255, 255, .05);
   --lg-seg-thumb: rgba(255, 255, 255, .17);
-  --lg-seg-sh: 0 1px 2px rgba(0, 0, 0, .4), 0 0 0 .5px rgba(255, 255, 255, .08);
-  --lg-card-sh: 0 0 0 .5px rgba(255, 255, 255, .07), 0 1px 2px rgba(0, 0, 0, .3), inset 0 1px 0 rgba(255, 255, 255, .04);
+  --lg-seg-sh: 0 1px 2px rgba(0, 0, 0, .4), inset 0 1px 0 rgba(255, 255, 255, .16);
+  --lg-card-sh: 0 1px 2px rgba(0, 0, 0, .3), inset 0 1px 0 rgba(255, 255, 255, .07), inset 0 0 0 .5px rgba(255, 255, 255, .05);
   --lg-fld: rgba(0, 0, 0, .22);
   --lg-fld-focus: rgba(0, 0, 0, .3);
   --lg-scrim: rgba(6, 9, 13, .46);
-  --lg-hl-tint: rgba(255, 255, 255, .075);
-  --lg-hl-under-tint: rgba(255, 255, 255, .065);
-  --lg-hl-glow: rgba(255, 255, 255, .16);
-  --lg-hl-edge: 0 0 0 .5px rgba(0, 0, 0, .6);
-  --lg-hl-sh: 0 1px 1px rgba(0, 0, 0, .3), 0 8px 18px -6px rgba(0, 0, 0, .65);
+  --lg-hl-tint: rgba(255, 255, 255, .08);
+  --lg-hl-under-tint: rgba(255, 255, 255, .07);
+  --lg-hl-glow: rgba(255, 255, 255, .17);
+  --lg-hl-sh: 0 1px 2px rgba(0, 0, 0, .28), 0 8px 18px -6px rgba(0, 0, 0, .58);
   --lg-hl-solid: rgba(255, 255, 255, .08);
   --lg-hl-onsel-tint: rgba(255, 255, 255, .06);
-  --lg-hl-rim: linear-gradient(165deg, rgba(255, 255, 255, .6), rgba(255, 255, 255, .1) 30%, rgba(255, 255, 255, .02) 62%, rgba(255, 255, 255, .22));
-  --lg-hl-inset: inset 0 1px 1px rgba(255, 255, 255, .14), inset 0 -1px 2px rgba(0, 0, 0, .3);
-  --lg-tab-sel: linear-gradient(180deg, rgba(255, 255, 255, .15), rgba(255, 255, 255, .075));
-  --lg-tab-sel-sh: inset 0 1px 0 rgba(255, 255, 255, .13), inset 0 0 0 .5px rgba(255, 255, 255, .05);
-  --lg-lift-sh: 0 0 0 .5px rgba(255, 255, 255, .1), 0 8px 18px -8px rgba(0, 0, 0, .5);
-  --lg-lift-spec: conic-gradient(from 0deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, .05) 70deg, rgba(255, 255, 255, .05) 100deg,
-    rgba(255, 255, 255, .62) 140deg, rgba(255, 255, 255, .05) 185deg, rgba(255, 255, 255, .05) 265deg, rgba(255, 255, 255, .78) 310deg, rgba(255, 255, 255, .16));
-  --lg-toast-good: rgba(20, 48, 31, .82);
-  --lg-toast-bad: rgba(56, 27, 27, .84);
+  --lg-hl-rim: conic-gradient(from 315deg, rgba(255, 255, 255, .64) 0deg, rgba(255, 255, 255, .14) 48deg, rgba(255, 255, 255, .02) 95deg,
+    rgba(255, 255, 255, .12) 140deg, rgba(255, 255, 255, .36) 180deg, rgba(255, 255, 255, .12) 225deg, rgba(255, 255, 255, .02) 270deg, rgba(255, 255, 255, .14) 315deg, rgba(255, 255, 255, .64) 360deg);
+  --lg-hl-inset: inset 0 1px 1px rgba(255, 255, 255, .18), inset 0 -1px 1.5px rgba(255, 255, 255, .07);
+  --lg-tab-sel: linear-gradient(180deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, .08));
+  --lg-tab-sel-sh: inset 0 1px 0 rgba(255, 255, 255, .18);
+  --lg-lift-sh: 0 10px 22px -8px rgba(0, 0, 0, .54), inset 0 1px 0 rgba(255, 255, 255, .44), inset 0 -1px 0 rgba(255, 255, 255, .20);
+  --lg-lift-spec: conic-gradient(from 315deg, rgba(255, 255, 255, .78) 0deg, rgba(255, 255, 255, .18) 44deg, rgba(255, 255, 255, .04) 90deg, rgba(255, 255, 255, .16) 136deg,
+    rgba(255, 255, 255, .52) 180deg, rgba(255, 255, 255, .16) 224deg, rgba(255, 255, 255, .04) 270deg, rgba(255, 255, 255, .18) 316deg, rgba(255, 255, 255, .78) 360deg);
+  --lg-toast-good: rgba(20, 48, 31, .76);
+  --lg-toast-bad: rgba(56, 27, 27, .78);
 }
 
 /* 深色：跟随系统（<html> 上没写 data-theme，或写的是 auto）。这一块必须与上面那块逐字一致，scripts/check.mjs 会比对 */
@@ -215,49 +237,54 @@
     --lg-well: rgba(255, 255, 255, .06);
     --lg-accent-glass: rgba(77, 142, 245, .17);
     --lg-err-glass: rgba(242, 140, 140, .1);
-    --lg-tint: rgba(30, 35, 43, .58);
-    --lg-tint-bar: rgba(24, 29, 36, .7);
-    --lg-tint-menu: rgba(28, 33, 41, .82);
-    --lg-tint-danger: rgba(80, 24, 24, .62);
+    --lg-tint: rgba(26, 32, 42, .40);
+    --lg-tint-bar: rgba(22, 27, 36, .50);
+    --lg-tint-menu: rgba(24, 29, 38, .72);
+    --lg-tint-danger: rgba(84, 24, 24, .56);
     --lg-solid: #1a2028;
-    --lg-rim: linear-gradient(180deg, rgba(255, 255, 255, .62), rgba(255, 255, 255, .18) 16%, rgba(255, 255, 255, .05) 42%, rgba(255, 255, 255, .05) 68%, rgba(255, 255, 255, .3));
-    --lg-sheen: radial-gradient(130% 90% at 16% -24%, rgba(255, 255, 255, .16), rgba(255, 255, 255, 0) 56%);
-    --lg-edge: 0 0 0 .5px rgba(0, 0, 0, .7);
-    --lg-shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 16px 38px -10px rgba(0, 0, 0, .66);
-    --lg-shadow-lo: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 18px -6px rgba(0, 0, 0, .55);
+    --lg-solid-hc: #141921;
+    --lg-br: 1.07;
+    --lg-rim: conic-gradient(from 315deg, rgba(255, 255, 255, .68) 0deg, rgba(255, 255, 255, .18) 44deg, rgba(255, 255, 255, .04) 90deg, rgba(255, 255, 255, .14) 136deg,
+      rgba(255, 255, 255, .44) 180deg, rgba(255, 255, 255, .14) 224deg, rgba(255, 255, 255, .04) 270deg, rgba(255, 255, 255, .18) 316deg, rgba(255, 255, 255, .68) 360deg);
+    --lg-fresnel: inset 0 1px 0 rgba(255, 255, 255, .36), inset 0 -1px 0 rgba(255, 255, 255, .16),
+      inset 0 0 3px rgba(255, 255, 255, .07), inset 0 -6px 14px -10px rgba(0, 0, 0, .42);
+    --lg-sheen: linear-gradient(180deg, rgba(255, 255, 255, .09) 0%, rgba(255, 255, 255, .01) 44%, rgba(255, 255, 255, 0) 74%, rgba(255, 255, 255, .04) 100%);
+    --lg-glow-c: rgba(255, 255, 255, .14);
+    --lg-shadow: 0 2px 6px rgba(0, 0, 0, .32), 0 16px 38px -10px rgba(0, 0, 0, .62);
+    --lg-shadow-lo: 0 2px 4px rgba(0, 0, 0, .30), 0 8px 20px -6px rgba(0, 0, 0, .52);
     --lg-pro-top: #5b97fa;   --lg-pro-bot: #3574e6;   --lg-pro-glow: rgba(77, 142, 245, .45);
     --lg-red-top: #e0524d;   --lg-red-bot: #b8302a;   --lg-red-glow: rgba(224, 82, 77, .4);
     --lg-sec-bg: rgba(255, 255, 255, .08);
-    --lg-sec-sh: 0 0 0 .5px rgba(255, 255, 255, .12), 0 1px 2px rgba(0, 0, 0, .3), inset 0 1px 0 rgba(255, 255, 255, .06);
+    --lg-sec-sh: 0 1px 2px rgba(0, 0, 0, .3), inset 0 1px 0 rgba(255, 255, 255, .16), inset 0 -1px 0 rgba(255, 255, 255, .05);
     --lg-sec-glow: rgba(255, 255, 255, .14);
-    --lg-sec-sh-hover: 0 0 0 .5px rgba(255, 255, 255, .2), 0 6px 14px -6px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .08);
+    --lg-sec-sh-hover: 0 6px 14px -6px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .24), inset 0 -1px 0 rgba(255, 255, 255, .08);
     --lg-plate: rgba(255, 255, 255, .045);
-    --lg-plate-sh: 0 0 0 .5px rgba(255, 255, 255, .07);
+    --lg-plate-sh: inset 0 1px 0 rgba(255, 255, 255, .08), inset 0 0 0 .5px rgba(255, 255, 255, .05);
     --lg-plate-danger: rgba(242, 140, 140, .07);
-    --lg-plate-danger-sh: 0 0 0 .5px rgba(242, 140, 140, .16);
+    --lg-plate-danger-sh: inset 0 0 0 .5px rgba(242, 140, 140, .16);
     --lg-well-sh: inset 0 1px 2px rgba(0, 0, 0, .35), inset 0 -1px 0 rgba(255, 255, 255, .05);
     --lg-seg-thumb: rgba(255, 255, 255, .17);
-    --lg-seg-sh: 0 1px 2px rgba(0, 0, 0, .4), 0 0 0 .5px rgba(255, 255, 255, .08);
-    --lg-card-sh: 0 0 0 .5px rgba(255, 255, 255, .07), 0 1px 2px rgba(0, 0, 0, .3), inset 0 1px 0 rgba(255, 255, 255, .04);
+    --lg-seg-sh: 0 1px 2px rgba(0, 0, 0, .4), inset 0 1px 0 rgba(255, 255, 255, .16);
+    --lg-card-sh: 0 1px 2px rgba(0, 0, 0, .3), inset 0 1px 0 rgba(255, 255, 255, .07), inset 0 0 0 .5px rgba(255, 255, 255, .05);
     --lg-fld: rgba(0, 0, 0, .22);
     --lg-fld-focus: rgba(0, 0, 0, .3);
     --lg-scrim: rgba(6, 9, 13, .46);
-    --lg-hl-tint: rgba(255, 255, 255, .075);
-    --lg-hl-under-tint: rgba(255, 255, 255, .065);
-    --lg-hl-glow: rgba(255, 255, 255, .16);
-    --lg-hl-edge: 0 0 0 .5px rgba(0, 0, 0, .6);
-    --lg-hl-sh: 0 1px 1px rgba(0, 0, 0, .3), 0 8px 18px -6px rgba(0, 0, 0, .65);
+    --lg-hl-tint: rgba(255, 255, 255, .08);
+    --lg-hl-under-tint: rgba(255, 255, 255, .07);
+    --lg-hl-glow: rgba(255, 255, 255, .17);
+    --lg-hl-sh: 0 1px 2px rgba(0, 0, 0, .28), 0 8px 18px -6px rgba(0, 0, 0, .58);
     --lg-hl-solid: rgba(255, 255, 255, .08);
     --lg-hl-onsel-tint: rgba(255, 255, 255, .06);
-    --lg-hl-rim: linear-gradient(165deg, rgba(255, 255, 255, .6), rgba(255, 255, 255, .1) 30%, rgba(255, 255, 255, .02) 62%, rgba(255, 255, 255, .22));
-    --lg-hl-inset: inset 0 1px 1px rgba(255, 255, 255, .14), inset 0 -1px 2px rgba(0, 0, 0, .3);
-    --lg-tab-sel: linear-gradient(180deg, rgba(255, 255, 255, .15), rgba(255, 255, 255, .075));
-    --lg-tab-sel-sh: inset 0 1px 0 rgba(255, 255, 255, .13), inset 0 0 0 .5px rgba(255, 255, 255, .05);
-    --lg-lift-sh: 0 0 0 .5px rgba(255, 255, 255, .1), 0 8px 18px -8px rgba(0, 0, 0, .5);
-    --lg-lift-spec: conic-gradient(from 0deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, .05) 70deg, rgba(255, 255, 255, .05) 100deg,
-      rgba(255, 255, 255, .62) 140deg, rgba(255, 255, 255, .05) 185deg, rgba(255, 255, 255, .05) 265deg, rgba(255, 255, 255, .78) 310deg, rgba(255, 255, 255, .16));
-    --lg-toast-good: rgba(20, 48, 31, .82);
-    --lg-toast-bad: rgba(56, 27, 27, .84);
+    --lg-hl-rim: conic-gradient(from 315deg, rgba(255, 255, 255, .64) 0deg, rgba(255, 255, 255, .14) 48deg, rgba(255, 255, 255, .02) 95deg,
+      rgba(255, 255, 255, .12) 140deg, rgba(255, 255, 255, .36) 180deg, rgba(255, 255, 255, .12) 225deg, rgba(255, 255, 255, .02) 270deg, rgba(255, 255, 255, .14) 315deg, rgba(255, 255, 255, .64) 360deg);
+    --lg-hl-inset: inset 0 1px 1px rgba(255, 255, 255, .18), inset 0 -1px 1.5px rgba(255, 255, 255, .07);
+    --lg-tab-sel: linear-gradient(180deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, .08));
+    --lg-tab-sel-sh: inset 0 1px 0 rgba(255, 255, 255, .18);
+    --lg-lift-sh: 0 10px 22px -8px rgba(0, 0, 0, .54), inset 0 1px 0 rgba(255, 255, 255, .44), inset 0 -1px 0 rgba(255, 255, 255, .20);
+    --lg-lift-spec: conic-gradient(from 315deg, rgba(255, 255, 255, .78) 0deg, rgba(255, 255, 255, .18) 44deg, rgba(255, 255, 255, .04) 90deg, rgba(255, 255, 255, .16) 136deg,
+      rgba(255, 255, 255, .52) 180deg, rgba(255, 255, 255, .16) 224deg, rgba(255, 255, 255, .04) 270deg, rgba(255, 255, 255, .18) 316deg, rgba(255, 255, 255, .78) 360deg);
+    --lg-toast-good: rgba(20, 48, 31, .76);
+    --lg-toast-bad: rgba(56, 27, 27, .78);
   }
 }
 
@@ -283,40 +310,60 @@
   background: var(--lg-well); color: inherit;
 }
 
-/* ══ 3 玻璃材质 ═════════════════════════════════════════════════════════
+/* ══ 3 玻璃材质（三层渐进架构） ═════════════════════════════════════════
  * 凡是玻璃都带 .lg-glass。宿主自己不画背景（<button> 的浏览器默认底色也要清掉，不然同一种玻璃一个透一个实）；
  * 宿主要是层叠上下文，否则 z-index:-1 的 ::before 会沉到页面底下去。
- * 局部变量：--lg-t 底色、--lg-b 模糊半径、--lg-s 实色档的底色、--lg-rw 高光环宽度、--lg-ref 折射滤镜（脚本写）。
+ * 局部变量：--lg-t 底色、--lg-b 底层模糊、--lg-rb 折射后微模糊、--lg-s 实色底、--lg-rw 高光环宽、--lg-ref 折射滤镜（脚本写）。
+ *
+ *   Tier 0（缺省 / l0）：纯实底 + 双极内菲涅尔光，零 GPU 滤镜开销；不支持 backdrop-filter 的浏览器落在这里。
+ *   Tier 1（@supports blur）：无外框纯 CSS 双极内菲涅尔光 + 轻量 blur + saturate(195%) + 轻量指针内光晕。
+ *          Safari / Firefox 无缝呈现这一层。@supports 绝不探测 url()，避免 Safari / Firefox 假阳性丢弃声明变白。
+ *   Tier 2（Chromium 专属，由脚本挂 data-lg-refract-on）：url(#lg-lens-…) 放在微模糊前面——先对清晰的背景做真边缘物理折射，
+ *          再用极小半径 blur 柔化 feDisplacementMap 的最近邻像素台阶，最后 saturate(195%) 提色。
  */
 .lg-glass {
   position: relative; z-index: 0; background: transparent; border: 0;
-  box-shadow: var(--lg-edge), var(--lg-shadow-lo);
+  box-shadow: var(--lg-shadow-lo);
 }
+/* Tier 0：实底兜底（任何浏览器可读，零滤镜开销） */
 .lg-glass::before {
   content: ""; position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: -1;
   border-radius: inherit; pointer-events: none;
-  background: var(--lg-sheen), var(--lg-t, var(--lg-tint));
-  -webkit-backdrop-filter: blur(var(--lg-b, 14px)) saturate(1.8);
-  backdrop-filter: blur(var(--lg-b, 14px)) saturate(1.8);
+  background: var(--lg-s, var(--lg-solid));
+  box-shadow: var(--lg-fresnel);
 }
-/* 边缘高光环：上沿最亮、两侧渐暗、下沿再亮一点（光在玻璃里反射到对边）。渐变 + 遮罩挖成一圈 */
+/* Tier 1：全浏览器高保真内反光清透玻璃（@supports 只测 blur，解析与渲染严格一致） */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .lg-glass::before {
+    background: var(--lg-sheen), var(--lg-t, var(--lg-tint));
+    -webkit-backdrop-filter: blur(var(--lg-b, 10px)) saturate(195%);
+    backdrop-filter: blur(var(--lg-b, 10px)) saturate(195%);
+  }
+  /* 轻量指针内光晕：仅在悬停且非实色 / 非精简关闭时绘制，静止零开销 */
+  html:not([data-lg-tier="l0"]):not([data-lg-mode="lite"]):not([data-lg-mode="off"]) .lg-glass:not(.lg-chip):not([data-lg-solid]):hover::before {
+    background: radial-gradient(160px circle at var(--mx, 50%) var(--my, 15%), var(--lg-glow-c), transparent 72%),
+                var(--lg-sheen), var(--lg-t, var(--lg-tint));
+  }
+}
+/* 双极内菲涅尔高光环：左上主光源极与右下内反射极对向呼应，两侧自然淡出；渐变 + 遮罩挖成 1.25px 细环 */
 .lg-glass::after {
   content: ""; position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 3;
-  border-radius: inherit; pointer-events: none; padding: var(--lg-rw, 1.2px);
+  border-radius: inherit; pointer-events: none; padding: var(--lg-rw, 1.25px);
   background: var(--lg-rim);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor; mask-composite: exclude;
 }
-/* 背后是正文的（弹出层）要更实：字叠字读不清 */
-.lg-glass--menu { --lg-t: var(--lg-tint-menu); --lg-b: 24px; }
+/* 背后是正文的（弹出层）更实一点保证可读；模糊保持轻量以省显卡并保留折射轮廓 */
+.lg-glass--menu { --lg-t: var(--lg-tint-menu); --lg-b: 14px; --lg-rb: 4px; }
 /* 背后有内容滚过的（工具条、保存条） */
-.lg-glass--bar { --lg-t: var(--lg-tint-bar); --lg-b: 12px; }
-/* l2 / l3：折射。先模糊、再位移（反过来位移出的清晰边缘又被糊掉） */
+.lg-glass--bar { --lg-t: var(--lg-tint-bar); --lg-b: 10px; --lg-rb: 2.5px; }
+/* Tier 2（仅 Chromium，l2 / l3）：真边缘物理折射。先 url(#lg-lens-…) 折清晰背景，再微模糊消锯齿，再 saturate(195%) */
 html[data-lg-tier="l2"] .lg-glass[data-lg-refract-on]::before,
 html[data-lg-tier="l3"] .lg-glass[data-lg-refract-on]::before {
-  backdrop-filter: blur(var(--lg-b, 14px)) var(--lg-ref) saturate(1.8) brightness(1.03);
+  -webkit-backdrop-filter: var(--lg-ref) blur(var(--lg-rb, 3px)) saturate(195%) brightness(var(--lg-br, 1.03));
+  backdrop-filter: var(--lg-ref) blur(var(--lg-rb, 3px)) saturate(195%) brightness(var(--lg-br, 1.03));
 }
-/* l0：实色。形状、高光环、投影都还在，只是不透 */
+/* l0：实色。形状、高光环、投影都还在，只是不透、零滤镜开销 */
 html[data-lg-tier="l0"] .lg-glass::before {
   background: var(--lg-s, var(--lg-solid)); -webkit-backdrop-filter: none; backdrop-filter: none;
 }
@@ -396,23 +443,23 @@ html[data-lg-tier="l0"] .lg-glass::before {
   padding: 0 14px 0 13px; border-radius: 18px; font: inherit; font-size: 12.5px; line-height: 1;
   color: var(--lg-ink); white-space: nowrap; cursor: pointer; text-decoration: none;
   transition: transform .32s cubic-bezier(.3, 1.6, .5, 1), box-shadow .2s ease;
-  --lg-b: 10px;
+  --lg-b: 8px;
 }
 .lg-chip:hover::before {
   background: radial-gradient(90px circle at var(--mx, 50%) var(--my, 20%), var(--lg-sec-glow), transparent 70%),
               var(--lg-sheen), var(--lg-t, var(--lg-tint));
 }
-.lg-chip:hover { --lg-rw: 1.5px; transform: translateY(var(--lg-lift, -1px)); box-shadow: var(--lg-edge), var(--lg-shadow); }
+.lg-chip:hover { --lg-rw: 1.5px; transform: translateY(var(--lg-lift, -1px)); box-shadow: var(--lg-shadow); }
 /* 打开着菜单的胶囊（aria-expanded="true"）：和悬停同一种亮（高光环变粗、投影加深、指尖光停在点下去的地方），只是不浮起；
    小箭头转过来朝上。指针移进菜单以后，还看得出菜单是谁打开的 */
 .lg-chip[aria-expanded="true"]::before {
   background: radial-gradient(90px circle at var(--mx, 50%) var(--my, 20%), var(--lg-sec-glow), transparent 70%),
               var(--lg-sheen), var(--lg-t, var(--lg-tint));
 }
-.lg-chip[aria-expanded="true"] { --lg-rw: 1.5px; box-shadow: var(--lg-edge), var(--lg-shadow); }
+.lg-chip[aria-expanded="true"] { --lg-rw: 1.5px; box-shadow: var(--lg-shadow); }
 .lg-chip[aria-expanded="true"] .lg-chip-caret { transform: rotate(180deg); color: var(--lg-accent); }
 /* 按下落回页面：缩一点，投影收回到平时 */
-.lg-chip:active { transform: scale(.965); box-shadow: var(--lg-edge), var(--lg-shadow-lo); }
+.lg-chip:active { transform: scale(.965); box-shadow: var(--lg-shadow-lo); }
 .lg-chip--danger { --lg-t: var(--lg-tint-danger); --lg-s: var(--lg-err-soft); }
 .lg-chip-muted { color: var(--lg-ink-2); margin-right: 6px; }
 .lg-chip-strong { font-weight: 650; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -522,7 +569,7 @@ select.lg-field {
 /* 玻璃导航条（iOS 26 的标签栏）：浮在内容上面的一整块玻璃，写成 class="lg-glass lg-seg lg-seg--glass"。
    项是图标在上、字在下，等宽铺满（宽度不随字变，选中变色不挤动旁边）；选中项是一块平胶囊 + 主色的图标和字。
    有脚本时：点一下滑块浮着滑过去；按住任一项浮起成一块会折射的透镜，能拖（§16）；整条的边把底下滚过的内容弯一弯。 */
-.lg-seg--glass { display: flex; padding: 4px; border-radius: 999px; background: transparent; --lg-b: 16px; }
+.lg-seg--glass { display: flex; padding: 4px; border-radius: 999px; background: transparent; --lg-b: 8px; --lg-rb: 1.8px; }
 .lg-seg--glass > button {
   flex: 1 1 0; min-width: 0; height: auto; min-height: 50px; padding: 5px 10px; border-radius: 999px;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -560,8 +607,8 @@ select.lg-field {
   width: 236px; flex: none; display: flex; flex-direction: column;
   padding: 12px 10px; margin: 12px 0 12px 12px; border-radius: 24px;
   position: sticky; top: 12px; align-self: flex-start; z-index: 20; height: calc(100vh - 24px);
-  color: var(--lg-ink); box-shadow: var(--lg-edge), var(--lg-shadow);
-  --lg-b: 18px;
+  color: var(--lg-ink); box-shadow: var(--lg-shadow);
+  --lg-b: 12px;
 }
 .lg-sidebar > * + * { margin-top: 10px; }
 .lg-brand { display: flex; align-items: center; flex: none; position: relative; padding: 0 0 0 4px; }
@@ -701,9 +748,9 @@ html:not([data-lg-js]) .lg-mode-row { display: none; }
  */
 .lg-menu {
   position: fixed; z-index: 70; width: 320px; max-width: calc(100vw - 24px);
-  padding: 8px; border-radius: 20px; box-shadow: var(--lg-edge), var(--lg-shadow);
+  padding: 8px; border-radius: 20px; box-shadow: var(--lg-shadow);
   transform-origin: top center; animation: lg-pop .42s cubic-bezier(.3, 1.4, .5, 1) both;
-  --lg-t: var(--lg-tint-menu); --lg-b: 24px;
+  --lg-t: var(--lg-tint-menu); --lg-b: 14px; --lg-rb: 4px;
 }
 .lg-menu-title { padding: 5px 12px 6px; font-size: 11.5px; font-weight: 600; color: var(--lg-ink-2); }
 .lg-menu-item {
@@ -730,9 +777,9 @@ html:not([data-lg-js]) .lg-mode-row { display: none; }
 }
 .lg-panel {
   width: 520px; max-width: 92vw; border-radius: 24px; overflow: hidden;
-  box-shadow: var(--lg-edge), var(--lg-shadow);
+  box-shadow: var(--lg-shadow);
   transform-origin: top center; animation: lg-pop .42s cubic-bezier(.3, 1.4, .5, 1) both;
-  --lg-t: var(--lg-tint-menu); --lg-b: 24px;
+  --lg-t: var(--lg-tint-menu); --lg-b: 14px; --lg-rb: 4px;
 }
 .lg-panel-input {
   display: block; width: 100%; height: 52px; padding: 0 18px; border: 0; border-bottom: 1px solid var(--lg-line);
@@ -755,11 +802,11 @@ html:not([data-lg-js]) .lg-mode-row { display: none; }
  */
 .lg-toolbar {
   display: flex; align-items: center; flex-wrap: wrap; min-height: 48px; padding: 6px 10px;
-  border-radius: 18px; --lg-t: var(--lg-tint-bar); --lg-b: 12px;
+  border-radius: 18px; --lg-t: var(--lg-tint-bar); --lg-b: 10px; --lg-rb: 2.5px;
 }
 .lg-toolbar > * + * { margin-left: 10px; }
 .lg-toolbar > .lg-grow + * { margin-left: 0; }
-.lg-toolbar--sticky { position: sticky; bottom: 14px; z-index: 10; box-shadow: var(--lg-edge), var(--lg-shadow); --lg-b: 14px; }
+.lg-toolbar--sticky { position: sticky; bottom: 14px; z-index: 10; box-shadow: var(--lg-shadow); --lg-b: 10px; --lg-rb: 2.5px; }
 .lg-count { font-size: 12px; color: var(--lg-ink-3); font-variant-numeric: tabular-nums; }
 
 /* ══ 13 表格 ════════════════════════════════════════════════════════════
@@ -784,9 +831,9 @@ html:not([data-lg-js]) .lg-mode-row { display: none; }
 .lg-toast {
   max-width: 360px; margin-top: 8px; padding: 10px 16px; border-radius: 18px;
   font-size: 12.5px; font-weight: 600; line-height: 1.5; color: var(--lg-ink); pointer-events: auto;
-  box-shadow: var(--lg-edge), var(--lg-shadow);
+  box-shadow: var(--lg-shadow);
   transform-origin: top right; animation: lg-pop .42s cubic-bezier(.3, 1.4, .5, 1) both;
-  --lg-t: var(--lg-tint-menu); --lg-b: 20px;
+  --lg-t: var(--lg-tint-menu); --lg-b: 12px;
 }
 .lg-toast--good { color: var(--lg-good); --lg-t: var(--lg-toast-good); --lg-s: var(--lg-good-bg); }
 .lg-toast--bad { color: var(--lg-err); --lg-t: var(--lg-toast-bad); --lg-s: var(--lg-err-bg); }
@@ -795,7 +842,7 @@ html:not([data-lg-js]) .lg-mode-row { display: none; }
   position: fixed; z-index: 95; max-width: 320px; padding: 6px 12px; border-radius: 14px;
   font-size: 12.5px; font-weight: 600; line-height: 1.5; color: var(--lg-ink); white-space: normal; pointer-events: none;
   transform-origin: top center; animation: lg-pop .3s cubic-bezier(.3, 1.4, .5, 1) both;
-  --lg-t: var(--lg-tint-menu); --lg-b: 20px;
+  --lg-t: var(--lg-tint-menu); --lg-b: 12px;
 }
 .lg-tip[data-side="right"] { transform-origin: left center; }
 
@@ -820,8 +867,8 @@ html:not([data-lg-js]) .lg-mode-row { display: none; }
 /* 浮在页面正中的玻璃卡片（登录框、欢迎页）：背后是纯色，用弹出层那种更实的玻璃，不折射 */
 .lg-dialog {
   width: 380px; max-width: 100%; padding: 34px 32px 24px; border-radius: 30px;
-  box-shadow: var(--lg-edge), 0 2px 6px rgba(15, 23, 42, .08), 0 40px 90px -30px rgba(15, 23, 42, .45);
-  --lg-t: var(--lg-tint-menu); --lg-b: 18px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, .07), 0 38px 86px -28px rgba(15, 23, 42, .40);
+  --lg-t: var(--lg-tint-menu); --lg-b: 12px;
 }
 .lg-center { position: relative; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
 
@@ -873,53 +920,42 @@ html:not([data-lg-js]) .lg-mode-row { display: none; }
  * 这些元素由 liquid-glass.js 插入，位置、形变、透明度按弹簧逐帧写进来（transform / --a / --p），这里只管长相。
  */
 
-/* 透镜：悬停 / 键盘焦点 = 一颗清玻璃。每块面板只有一颗，垫在内容下面。
-   外层 .lg-lens 不带投影、不改 opacity：外层透明度 < 1 会让里面的玻璃采不到背景，一淡入就跳亮 */
+/* 透镜：悬停 / 键盘焦点 = 一颗无外框纯 CSS 双极内菲涅尔清玻璃。每块面板只有一颗，垫在内容下面。
+   不挂嵌套 backdrop-filter / SVG 滤镜：省掉每次悬停的离屏拷贝与滤镜重建，且不会触发嵌套背景根，60/120fps 全程顺滑 */
 .lg-lens {
   position: absolute; left: 0; top: 0; width: 0; height: 0; margin: 0 !important; z-index: 1;
-  pointer-events: none; transform-origin: 50% 50%; will-change: transform; --a: 0;
+  pointer-events: none; transform-origin: 50% 50%; --a: 0;
 }
 .lg-lens > span { position: absolute; left: 0; top: 0; right: 0; bottom: 0; border-radius: inherit; opacity: var(--a); }
-.lg-lens > .lg-lens-sh { box-shadow: var(--lg-hl-inset), var(--lg-hl-edge), var(--lg-hl-sh); }
-.lg-lens > .lg-lens-glass {
-  background: var(--lg-hl-tint); transition: background .2s ease;
-  -webkit-backdrop-filter: saturate(1.15); backdrop-filter: saturate(1.15);
-}
+.lg-lens > .lg-lens-sh { box-shadow: var(--lg-hl-inset), var(--lg-hl-sh); }
+.lg-lens > .lg-lens-glass { background: var(--lg-hl-tint); transition: background .2s ease; }
 .lg-lens > .lg-lens-glass::before {
-  content: ""; position: absolute; left: 0; top: 0; right: 0; bottom: 0; border-radius: inherit; padding: 1.2px;
+  content: ""; position: absolute; left: 0; top: 0; right: 0; bottom: 0; border-radius: inherit; padding: 1.25px;
   background: var(--lg-hl-rim);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor; mask-composite: exclude;
 }
-/* 折射层：只在透镜停稳以后淡入。移动中透镜在变形，贴图跟不上，开着会在字上划出一道缝 */
-.lg-lens > .lg-lens-ref { display: none; opacity: 0; transition: opacity .08s linear; }
-html[data-lg-tier="l2"] .lg-lens > .lg-lens-ref, html[data-lg-tier="l3"] .lg-lens > .lg-lens-ref {
-  display: block; backdrop-filter: var(--lg-ref) saturate(1.2);
-}
-.lg-lens[data-settled] > .lg-lens-ref { opacity: var(--a); transition: opacity .24s ease .03s; }
 /* 跟手的光：按下时光圈放大（--p 是按下的程度） */
 .lg-lens > .lg-lens-light {
   background: radial-gradient(calc(56px + 110px * var(--p, 0)) circle at var(--mx, 50%) var(--my, 50%), var(--lg-hl-glow), rgba(255, 255, 255, 0) 74%);
 }
-/* 落在选中项上：底色退到几乎透明，只剩高光环和跟手的光——不然白玻璃会把蓝色选中项洗白。
-   选中项是硬边的着色块，折射（最近邻取样）会把它折出锯齿，这时不开折射 */
+/* 落在选中项上：底色退到几乎透明，只剩双极内菲涅尔高光环和跟手的光——不然白玻璃会把蓝色选中项洗白 */
 .lg-lens[data-onsel] > .lg-lens-glass { background: var(--lg-hl-onsel-tint); }
-.lg-lens[data-onsel] > .lg-lens-ref { display: none !important; }
-.lg-lens[data-onsel] > .lg-lens-sh { box-shadow: var(--lg-hl-edge), 0 8px 18px -9px rgba(15, 23, 42, .32); }
+.lg-lens[data-onsel] > .lg-lens-sh { box-shadow: 0 8px 18px -9px rgba(15, 23, 42, .28); }
 .lg-lens[data-onsel] > .lg-lens-light {
   background: radial-gradient(calc(64px + 110px * var(--p, 0)) circle at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, .46), rgba(255, 255, 255, 0) 72%);
 }
 /* 整行形态（表格行一类）：一块垫底的亮板 + 跟着指针走的指尖光（和按钮同一套悬停动作）。
    光用白按钮那一份（--lg-sec-glow：浅色带一点主色，白光打在白板上看不出来），压扁成一道竖着的光，按下时放大；
    只在指针在的时候亮——键盘走到这一行时光会停在正中，宽行正中一团光像污渍 */
-.lg-lens-under > .lg-lens-sh { box-shadow: var(--lg-hl-edge), 0 1px 1px rgba(15, 23, 42, .04), 0 4px 10px -6px rgba(15, 23, 42, .22); }
+.lg-lens-under > .lg-lens-sh { box-shadow: 0 1px 1px rgba(15, 23, 42, .04), 0 4px 10px -6px rgba(15, 23, 42, .18); }
 .lg-lens.lg-lens-under > .lg-lens-light {
   background: radial-gradient(calc(150px + 90px * var(--p, 0)) 80px at var(--mx, 50%) var(--my, 50%), var(--lg-sec-glow), transparent 72%);
 }
 .lg-lens-under:not([data-pointer]) > .lg-lens-light { display: none; }
-.lg-lens-under > .lg-lens-glass { background: var(--lg-hl-under-tint); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.lg-lens-under > .lg-lens-glass { background: var(--lg-hl-under-tint); }
 .lg-lens-under[data-onsel] > .lg-lens-glass { background: var(--lg-hl-onsel-tint); }
-html[data-lg-tier="l0"] .lg-lens > .lg-lens-glass { background: var(--lg-hl-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-lg-tier="l0"] .lg-lens > .lg-lens-glass { background: var(--lg-hl-solid); }
 html[data-lg-tier="l0"] .lg-lens[data-onsel] > .lg-lens-glass { background: var(--lg-hl-onsel-tint); }
 
 /* 被透镜罩住的项压在透镜上面；放大、跟手由脚本写 transform。
@@ -939,7 +975,7 @@ html:not([data-lg-lens]) .lg-icon-btn:hover, html:not([data-lg-lens]) .lg-pill-b
 /* 液态滑块：选中项底下那块，脚本按两条边各自的弹簧写位置 */
 .lg-thumb {
   position: absolute; left: 0; top: 0; width: 0; height: 0; margin: 0 !important; z-index: 0;
-  pointer-events: none; transform-origin: 50% 50%; will-change: transform; opacity: 0;
+  pointer-events: none; transform-origin: 50% 50%; opacity: 0;
 }
 .lg-thumb-seg { background: var(--lg-seg-thumb); box-shadow: var(--lg-seg-sh); }
 .lg-thumb-cursor { background: var(--lg-accent-glass); }
@@ -956,69 +992,71 @@ html:not([data-lg-lens]) .lg-icon-btn:hover, html:not([data-lg-lens]) .lg-pill-b
   background: radial-gradient(120% 90% at 20% -30%, rgba(255, 255, 255, .42), rgba(255, 255, 255, 0) 55%);
 }
 
-/* 分段开关按住时浮起来的那块清玻璃（iOS 26 的标签栏）：盖在字上面（z 3），边上把底下的字放大、弯折。
+/* 分段开关按住时浮起来的那块清玻璃（iOS 26 的标签栏）：盖在字上面（z 5），边上按超椭圆斯涅尔定律把底下的字放大、弯折。
    外层只平移；里面两层：折射层只淡入淡出、绝不缩放（一缩放，透过它的东西就被重采样得发糊），
-   边（描边 + 浮起的影子 + 左上 / 右下两道斜对角高光）浮起 / 落下时从平胶囊的大小长出来。
-   不浮着的时候 visibility: hidden——透明度为 0 的 backdrop-filter 照样每帧要算 */
-/* z 5：压在容器自己的高光环（.lg-glass::after，z 3）和 HDR 高光（z 4）上面。和高光环同层的话，后画的高光环盖在透镜上、
-   不被折射，透镜里就透出一道整条的边——两圈边框叠在一起。压在上面以后，那道边落在透镜的斜面里，往里取样采不到它，自然消失 */
+   边（无外框浮起软影 + 双极斜对角菲涅尔高光）浮起 / 落下时从平胶囊的大小长出来。
+   不浮着的时候 visibility: hidden 且不申请 will-change——避免静止常驻 GPU 图层与每帧滤镜计算 */
 .lg-lift {
   position: absolute; left: 0; top: 0; width: 0; height: 0; margin: 0 !important; z-index: 5;
-  pointer-events: none; border-radius: 999px; visibility: hidden; will-change: transform;
+  pointer-events: none; border-radius: 999px; visibility: hidden;
 }
-.lg-lift[data-up] { visibility: visible; }
+.lg-lift[data-up] { visibility: visible; will-change: transform; }
 .lg-lift > span { position: absolute; left: 0; top: 0; right: 0; bottom: 0; border-radius: inherit; opacity: 0; }
-html[data-lg-tier="l2"] .lg-lift-ref, html[data-lg-tier="l3"] .lg-lift-ref { backdrop-filter: var(--lg-ref); }
+html[data-lg-tier="l2"] .lg-lift-ref, html[data-lg-tier="l3"] .lg-lift-ref {
+  -webkit-backdrop-filter: var(--lg-ref);
+  backdrop-filter: var(--lg-ref);
+}
 .lg-lift-rim { box-shadow: var(--lg-lift-sh); transform-origin: 50% 50%; }
 .lg-lift-rim::before {
-  content: ""; position: absolute; left: 0; top: 0; right: 0; bottom: 0; border-radius: inherit; padding: 1.2px;
+  content: ""; position: absolute; left: 0; top: 0; right: 0; bottom: 0; border-radius: inherit; padding: 1.25px;
   background: var(--lg-lift-spec);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor; mask-composite: exclude;
 }
 
-/* HDR 高光贴片：只在 l3 + HDR 屏出现，普通屏上一个像素都不画 */
-.lg-hdr { display: none; position: absolute; top: 0; height: 6px; margin: 0 !important; z-index: 4; pointer-events: none; }
+/* HDR 高光贴片：默认关闭（PRESETS.hdr = []）；仅在显式配置 data-lg-hdr / init({ hdr }) 且 HDR 屏才启用，紧贴边沿 2px 防出现厚白斑 */
+.lg-hdr { display: none; position: absolute; top: 0; height: 2px; border-radius: inherit; margin: 0 !important; z-index: 4; pointer-events: none; }
 @media (dynamic-range: high) { html[data-lg-tier="l3"] .lg-hdr { display: block; } }
 
 /* ══ 17 三档：精简 / 关闭 ═══════════════════════════════════════════════
  * 三档必须一眼分得出来——只去掉折射、只去掉透明的话，面板背后是纯色，看着和「完整」几乎一样，会被当成按钮没反应。
  *   精简：面板实色（l0）；透镜与滑块直接到位、不放大、不跟手；弹出不做动画；按钮不浮起
- *   关闭：再撤掉透镜、滑块、高光环、顶部柔光，悬停退回薄暗
+ *   关闭：再撤掉透镜、滑块、高光环、内菲涅尔光与顶部柔光，悬停退回薄暗
  */
 html[data-lg-mode="lite"] .lg-menu, html[data-lg-mode="lite"] .lg-panel, html[data-lg-mode="lite"] .lg-toast, html[data-lg-mode="lite"] .lg-tip,
 html[data-lg-mode="off"] .lg-menu, html[data-lg-mode="off"] .lg-panel, html[data-lg-mode="off"] .lg-toast { animation: none; }
 html[data-lg-mode="lite"] .lg-lens > .lg-lens-light { display: none; }
 html[data-lg-mode="lite"], html[data-lg-mode="off"] { --lg-lift: 0px; }
-html[data-lg-mode="off"] { --lg-rim: none; --lg-sheen: none; }
+html[data-lg-mode="off"] { --lg-rim: none; --lg-sheen: none; --lg-fresnel: none; }
 
 /* 局部换实色：data-lg-solid 写在一块玻璃或它的祖先上，里面的玻璃不透、不模糊、不折射（脚本也不给它们算折射），
-   高光环、轮廓、投影照旧——看着还是同一种玻璃，只是厚得透不过光。给背后有图、里面却是大段要读的字的那块用；
+   双极高光环与投影照旧——看着还是同一种玻璃，只是厚得透不过光。给背后有图、里面却是大段要读的字的那块用；
    整页都要实色就用「精简」档或系统的「减少透明度」 */
 [data-lg-solid] .lg-glass::before, .lg-glass[data-lg-solid]::before {
-  background: var(--lg-s, var(--lg-solid)); -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+  background: var(--lg-s, var(--lg-solid)) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
 }
-[data-lg-solid] .lg-lens > .lg-lens-glass { -webkit-backdrop-filter: none; backdrop-filter: none; }
-[data-lg-solid] .lg-lens > .lg-lens-ref, [data-lg-solid] .lg-lift, [data-lg-solid] .lg-hdr { display: none !important; }
+[data-lg-solid] .lg-lift, [data-lg-solid] .lg-hdr { display: none !important; }
 
-/* ══ 18 无障碍、打印、老浏览器 ══════════════════════════════════════════ */
+/* ══ 18 无障碍（Tier 3 高对比实底兜底）、打印、老浏览器 ══════════════════ */
 
 .lg-btn:focus-visible, .lg-chip:focus-visible, .lg-nav-item:focus-visible, .lg-nav-group:focus-visible,
 .lg-seg > button:focus-visible, .lg-menu-item:focus-visible, .lg-list-item:focus-visible,
 .lg-icon-btn:focus-visible, .lg-pill-btn:focus-visible, .lg-item:focus-visible {
   outline: 2px solid var(--lg-accent); outline-offset: 2px;
 }
-/* 系统要求减少透明度：玻璃换实色 */
-@media (prefers-reduced-transparency: reduce) {
-  .lg-glass::before { background: var(--lg-s, var(--lg-solid)); -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
-  .lg-lens > .lg-lens-glass { background: var(--lg-hl-solid); }
-  .lg-lens > .lg-lens-ref, .lg-lift { display: none !important; }
-}
-/* 系统要求增强对比度：去掉半透明的高光环，换一圈实线 */
-@media (prefers-contrast: more) {
-  .lg-glass::after { display: none; }
+/* Tier 3 无障碍兜底：用户偏好优先于所有层级——系统要求「减少透明度」或「增强对比度」时切高对比实底、关一切滤镜、加清晰实线轮廓 */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .lg-glass { box-shadow: 0 0 0 1px var(--lg-line-strong), var(--lg-shadow-lo); }
-  .lg-glass::before { background: var(--lg-s, var(--lg-solid)); }
+  .lg-glass::before,
+  html[data-lg-tier="l2"] .lg-glass[data-lg-refract-on]::before,
+  html[data-lg-tier="l3"] .lg-glass[data-lg-refract-on]::before {
+    background: var(--lg-s, var(--lg-solid-hc)) !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+  }
+  .lg-glass::after { display: none; }
+  .lg-lens > .lg-lens-glass { background: var(--lg-hl-solid); }
+  .lg-lift, .lg-hdr { display: none !important; }
 }
 /* 系统要求减少动态效果：本套件的动画与过渡全关（透镜与滑块由脚本直接放到位） */
 @media (prefers-reduced-motion: reduce) {
